@@ -314,6 +314,20 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 
 /* ── 통계 ── */
 .st { display: flex; flex-direction: column; gap: 12px; }
+/* 농진청 기사 검색 */
+.sq { display: flex; gap: 8px; }
+.sq-in { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.sq-in svg { position: absolute; left: 13px; width: 18px; height: 18px; color: var(--faint); pointer-events: none; }
+.sq-in input { width: 100%; height: 46px; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 44px 0 39px; font: inherit; font-size: max(16px, calc(14px * var(--s))); font-weight: 600; color: var(--ink); background: var(--surface); }
+.sq-in input::placeholder { color: var(--faint); font-weight: 500; }
+.sq-in input:focus { border-color: #2457E6; outline: none; }
+.sq-x { position: absolute; right: 1px; width: 44px; height: 44px; border: none; background: none; font-size: 22px; line-height: 1; color: var(--sub); }
+.sq-go { flex: none; height: 46px; padding: 0 18px; border: none; border-radius: 12px; background: var(--navy); color: var(--bg); font-size: calc(14px * var(--s)); font-weight: 800; }
+.sq-d { font-size: calc(12.5px * var(--s)); line-height: 1.5; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sq-back { height: 46px; flex: none; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: calc(14px * var(--s)); font-weight: 700; color: var(--ink); }
+.sq-hl { background: #FFF0B8; color: inherit; border-radius: 3px; }
+.app[data-mode="jogan"] .sq-in input, .app[data-mode="jogan"] .sq-go, .app[data-mode="jogan"] .sq-back { border-radius: 0; }
+.app[data-mode="jogan"] .sq-in input { border-color: var(--ink); }
 .st-per { display: flex; background: var(--line2); border-radius: 12px; padding: 3px; gap: 2px; }
 .st-per button { flex: 1; height: 38px; border: none; background: none; border-radius: 10px; font-size: calc(13px * var(--s)); font-weight: 700; color: var(--sub); }
 .st-per button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(15, 27, 51, 0.08); }

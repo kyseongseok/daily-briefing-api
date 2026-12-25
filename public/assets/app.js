@@ -1358,9 +1358,64 @@ function mobileChartW() {
   const card = document.querySelector(".st-card"), w = card ? card.clientWidth - 32 : Math.min(window.innerWidth, 900) - 64;
   return Math.round(Math.max(240, Math.min(860, w || 340)));
 }
+/* ── 농진청 기사 검색 (/api/search) ──
+   통계 화면 맨 위 검색창. 최근 3개월을 한 번에 찾아 두고 기간은 화면에서 나눔 → 기간마다 몇 건인지 바로 보임 */
+S.sq = null; S.sqText = ""; S.sqAt = 0;
+/* 오늘 포함 n일 전 날의 0시 */
+const sqFrom = (n) => { const d = addDays(TODAY, 1 - n); d.setHours(0, 0, 0, 0); return +d; };
+const SQ_PER = [[1, "오늘"], [7, "최근 1주"], [30, "최근 1개월"], [90, "최근 3개월"]];
+const sqNorm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const sqTerms = (q) => q.split(/\s+/).filter((w) => sqNorm(w));
+/* 저장된 날짜별 목록에서도 제목을 찾아 보탬 (띄어쓰기가 달라 네이버가 놓친 기사). 같은 날 비슷한 제목은 빼고 */
+function sqMerge(items, q) {
+  const terms = sqTerms(q).map(sqNorm).filter((w) => w !== "농진청" && w !== "농촌진흥청"), out = items.slice();
+  if (!terms.length || !S.rda || !S.rda.days) return out;
+  const words = (t) => new Set(t.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1)), min = sqFrom(90);
+  const same = (a, b) => { if (a[2] === b[2] || sqNorm(a[0]) === sqNorm(b[0])) return true; const x = words(a[0]), y = words(b[0]); let n = 0; x.forEach((w) => { if (y.has(w)) n++; }); return n >= 3 && n / Math.min(x.size, y.size) >= 0.6; };
+  Object.values(S.rda.days).forEach((v) => (v.list || []).forEach((a) => {
+    const t = sqNorm(a[0]); if (a[4] < min || !terms.every((w) => t.includes(w))) return;
+    const day = dKey(new Date(a[4])); if (!out.some((b) => dKey(new Date(b[4])) === day && same(a, b))) out.push(a);
+  }));
+  return out.sort((a, b) => b[4] - a[4]);
+}
+async function runSearch(app, rerender) {
+  const q = S.sqText.replace(/\s+/g, " ").trim().slice(0, 40);
+  if (sqNorm(q).length < 2) { toast(app, "두 글자 이상 넣어 주세요"); return; }
+  const cur = S.sq = { q, per: 90, loading: true, items: [] }; S.sqAt = 0; rerender();
+  let j = null; try { const r = await fetch("/api/search?q=" + encodeURIComponent(q)); if (r.ok) j = await r.json(); } catch (e) {}
+  if (S.sq !== cur) return; // 그사이 다른 말을 찾았거나 닫음
+  Object.assign(cur, { loading: false, error: !j, raw: (j && j.items) || [], wide: !!(j && j.wide), cut: (j && j.cut) || 0 });
+  rerender();
+}
+function sqMark(t, q) {
+  const ws = sqTerms(q).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length); if (!ws.length) return esc(t);
+  return String(t).split(new RegExp(`(${ws.join("|")})`, "gi")).map((p, i) => (i % 2 ? `<mark class="sq-hl">${esc(p)}</mark>` : esc(p))).join("");
+}
+function sqBarHTML() {
+  return `<form class="sq" role="search" data-sqform><span class="sq-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg><input id="sq-in" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="40" placeholder="농진청 관련 기사 검색" aria-label="농진청 관련 기사 검색" value="${esc(S.sqText)}">${S.sq ? `<button type="button" class="sq-x" data-sqclear aria-label="검색 지우고 통계로">×</button>` : ""}</span><button type="submit" class="sq-go">검색</button></form>`;
+}
+function sqHTML() {
+  const s = S.sq;
+  if (s.loading) return `<section class="st-card" role="status"><div class="none">‘${esc(s.q)}’ 기사를 최근 3개월에서 찾고 있어요…</div></section>`;
+  const items = sqMerge(s.raw, s.q), inP = (p) => items.filter((a) => a[4] >= sqFrom(p)), list = inP(s.per);
+  if (s.error && !items.length) return `<section class="st-card"><div class="none">검색하지 못했어요. 잠시 뒤 다시 찾아 주세요.</div></section>`;
+  const day = (t) => (t >= sqFrom(1) ? "오늘" : md(new Date(t)));
+  const row = (a) => {
+    const c = classify(a[0]), low = sqNorm(a[0]), inTitle = sqTerms(s.q).every((w) => low.includes(sqNorm(w)));
+    return `<a class="sd-it" data-rd="${esc(rdId(a[2]))}" href="${esc(safeUrl(a[2]))}" target="_blank" rel="noopener"><span class="sd-t">${c.c !== "neu" ? `<em class="cl-tag ${c.c}">${CLS[c.c]}</em>` : ""}${sqMark(a[0], s.q)}</span>${!inTitle && a[5] ? `<span class="sq-d">${sqMark(a[5], s.q)}</span>` : ""}<span class="sd-m">${day(a[4])} · ${esc(a[1])}${a[3] > 1 ? ` · <b>${a[3]}개 매체</b>` : ""}</span></a>`;
+  };
+  const none = items.length ? `${s.per === 1 ? "오늘은 아직" : SQ_PER.find((x) => x[0] === s.per)[1] + "에는"} 없어요. 가장 최근 기사는 ${day(items[0][4])}에 나왔어요.` : "최근 3개월 안에 찾은 기사가 없어요.<br>단어를 줄이거나 띄어쓰기를 바꿔 다시 찾아 보세요.";
+  return `<section class="st-card"><h3>‘${esc(s.q)}’ 검색 결과 <small>같은 날 같은 소식은 묶어서 셈</small></h3>
+    <div class="cl-tabs">${SQ_PER.map(([p, nm]) => `<button type="button" data-sqper="${p}" aria-pressed="${s.per === p}">${nm} <b>${inP(p).length}</b></button>`).join("")}</div>
+    ${s.wide ? `<div class="st-warn">농진청 이름이 함께 나온 기사는 없어서, 검색어만으로 찾은 기사예요.</div>` : ""}${s.error ? `<div class="st-warn">연결이 안 돼서 저장된 목록에서만 찾았어요.</div>` : ""}
+    <div class="sd-list">${list.map(row).join("") || `<div class="none">${none}</div>`}</div>
+    ${s.cut ? `<div class="st-note small">기사가 많아 ${md(new Date(s.cut))} 이전은 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : ""}</section>
+    <button type="button" class="sq-back" data-sqclear>검색 닫고 통계 보기</button>`;
+}
 function statsHTML(wide) {
+  if (S.sq) return `<div class="st${wide ? " st-wide" : ""}">${sqBarHTML()}${sqHTML()}</div>`;
   const per = [[7, "최근 1주"], [30, "최근 1개월"], [90, "최근 3개월"]];
-  const tabs = `<div class="st-per" role="tablist">${per.map(([p, nm]) => `<button type="button" role="tab" data-period="${p}" aria-selected="${S.statPeriod === p}">${nm}</button>`).join("")}</div>`;
+  const tabs = sqBarHTML() + `<div class="st-per" role="tablist">${per.map(([p, nm]) => `<button type="button" role="tab" data-period="${p}" aria-selected="${S.statPeriod === p}">${nm}</button>`).join("")}</div>`;
   const head = `<section class="st-info"><b>'${STAT_WORD}'이 들어간 기사 통계</b><p>내 분야 검색어와 상관없이, 기사 제목이나 내용에 '${STAT_WORD}'이 들어간 기사만 세요. 모든 사람이 같은 숫자를 봐요.</p></section>`;
   if (!S.rda) return `<div class="st${wide ? " st-wide" : ""}">${tabs}${head}${statsLoadingHTML()}</div>`;
   if (S.rda.error) return `<div class="st${wide ? " st-wide" : ""}">${tabs}${head}<div class="st-warn">통계를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div></div>`;
@@ -1448,6 +1503,8 @@ function rulesSheet() {
       <p class="tm-p">매일 0시 30분 통계 자동 저장 · <button type="button" class="cl-more" data-scheck>지금 저장해 보기</button></p>` : ""}`;
 }
 function bindStats(app, rerender) {
+  app.addEventListener("input", (e) => { if (e.target.id === "sq-in") { S.sqText = e.target.value; S.sqAt = Date.now(); } });
+  app.addEventListener("submit", (e) => { if (!e.target.closest("[data-sqform]")) return; e.preventDefault(); S.sqText = $("#sq-in", app).value; runSearch(app, rerender); });
   // 폴드 펼치기·접기, 가로·세로 돌리기로 폭이 바뀌면 그래프를 새 폭으로 다시 그림
   let lastW = 0, rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => {
     if (!document.querySelector(".st-card svg") || document.querySelector(".st.st-wide")) return;
@@ -1470,6 +1527,8 @@ function bindStats(app, rerender) {
   app.addEventListener("keydown", (e) => { const h = e.target.closest && e.target.closest("[data-sday]"); if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDay(h); } });
   app.addEventListener("click", async (e) => {
     const t = e.target.closest("button"); if (!t || !app.contains(t)) return;
+    if (t.dataset.sqper && S.sq) { S.sq.per = +t.dataset.sqper; rerender(); return; }
+    if (t.dataset.sqclear !== undefined) { S.sq = null; S.sqText = ""; S.sqAt = 0; rerender(); return; }
     if (t.dataset.period) { S.statPeriod = +t.dataset.period; rerender(); return; }
     if (t.dataset.sfilt2) { S.sdFilt = t.dataset.sfilt2; renderSheet(app); return; }
     if (t.dataset.negall !== undefined) { S.sheet = { kind: "statNeg" }; renderSheet(app); return; }
@@ -1538,6 +1597,7 @@ const FX = {};
 let freshLeft = true;
 function applyFX(app) {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (Date.now() - S.sqAt < 5000) { const i = app.querySelector("#sq-in"); if (i && document.activeElement !== i) { i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); } } // 검색어를 쓰는 중에 화면이 다시 그려져도 이어서 쓰게
   if (FX.read) { const el = app.querySelector(`.it[data-aid="${FX.read}"]`); if (el) el.classList.add("justread"); }
   if (FX.att) { const d = app.querySelectorAll(".att .dots i")[FX.att - 1]; if (d) d.classList.add("fill"); if (FX.attDone) { const a = app.querySelector(".att"); if (a) setTimeout(() => a.classList.add("done"), 380); } }
   if (FX.star) { app.querySelectorAll(`[data-scrap="${FX.star}"]`).forEach((b) => b.classList.add("pop")); const nb = app.querySelector('.nav [data-tab="scrap"], .pnav [data-tab="scrap"]'); if (nb) nb.classList.add("bump"); }
@@ -1617,7 +1677,7 @@ const TOUR = [
   { tab: "today", img: "wave", t: "반가워요! DAILY BRIEFING이에요", d: "매일 내 분야 뉴스를 한곳에 모아 보여 드려요.<br>화면마다 무엇을 하는지 짧게 알려 드릴게요." },
   { tab: "today", img: "megaphone", t: "오늘", d: "여러 매체가 함께 다룬 소식을 먼저 골라 <b>오늘 꼭 볼 기사 5개</b>로 보여 줘요. 오른쪽 위 새로고침으로 최신 기사를 다시 불러와요." },
   { tab: "topics", img: "magnifier", t: "분야별", d: "분야마다 <b>검색어</b>로 기사를 모아요. 검색어가 하나라도 들어간 기사가 모이고, <b>빼는 말</b>이 들어간 기사는 빠져요." },
-  { tab: "stats", img: "report", t: "농촌진흥청 기사 통계", d: "<b>통계</b> 화면에서 '농촌진흥청'이 들어간 기사를 날마다 세어 보여 줘요. 최근 1주·1개월·3개월 추이와 많이 다룬 매체를 볼 수 있고, 막대를 누르면 그날 기사가 나와요. 모든 직원이 같은 숫자를 봐요." },
+  { tab: "stats", img: "report", t: "농촌진흥청 기사 통계", d: "<b>농진청 통계</b> 화면에서 '농촌진흥청'이 들어간 기사를 날마다 세어 보여 줘요. 맨 위 <b>검색창</b>으로 최근 3개월 기사도 찾을 수 있어요. 최근 1주·1개월·3개월 추이와 많이 다룬 매체를 볼 수 있고, 막대를 누르면 그날 기사가 나와요. 모든 직원이 같은 숫자를 봐요." },
   { tab: "stats", img: "s_detective", t: "긍정·부정 기사 모니터링", d: "기사 제목의 단어로 <b>부정</b>(기관 평판)·<b>현장피해</b>(재해·병해)·<b>긍정</b>을 나눠요. 부정 기사는 <b>확인이 필요한 기사</b>에 따로 모이고, 그래프 아래 원이 클수록 그날 많았다는 뜻이에요. 나누는 규칙은 매달 점검해 다듬어요." },
   { tab: "scrap", img: "basket", t: "스크랩함", d: "기사 옆 <b>별표</b>를 누르면 여기에 모여요. 다음 날에도 그대로 남아 있어요." },
   { tab: "dex", img: "sprout", t: "도감", d: "하루에 기사 <b>3개</b>를 읽으면 출석이에요. 출석 5일마다 이삭이나 새싹이 친구가 찾아오고, 특별한 기록을 세우면 황금 알이 나와요." },

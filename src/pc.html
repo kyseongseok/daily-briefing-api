@@ -142,7 +142,7 @@ const app = $("#app");
 let tab = "today", drawer = false, quick = false, pcScrap = "mine";
 function headerPC() {
   return `<header class="phd"><div class="wrap"><div class="phd-date">${dotDate()}</div><div class="brand">DAILY <b>BRIEFING</b></div>
-    <nav class="pnav" aria-label="주 메뉴">${[["today", "오늘"], ["topics", "분야별"], ["stats", "통계"], ["scrap", "스크랩함"], ["dex", "도감"]].map(([k, nm]) => `<button type="button" data-tab="${k}" ${tab === k || (tab === "cat" && k === "topics") ? 'aria-current="page"' : ""}>${nm}</button>`).join("")}</nav>
+    <nav class="pnav" aria-label="주 메뉴">${[["today", "오늘"], ["topics", "분야별"], ["stats", "농진청 통계"], ["scrap", "스크랩함"], ["dex", "도감"]].map(([k, nm]) => `<button type="button" data-tab="${k}" ${tab === k || (tab === "cat" && k === "topics") ? 'aria-current="page"' : ""}>${nm}</button>`).join("")}</nav>
     <div class="pacts"><button type="button" class="act" data-refresh>${ICON.refresh}새로고침</button><span class="qwrap"><button type="button" class="act" data-quick aria-label="글자 크기" aria-expanded="${quick}" style="font-size:15px;font-weight:800">가±</button>${quick ? quickPC() : ""}</span><button type="button" class="act" data-drawer>${ICON.gear}설정</button></div></div>
     <div class="wrap rulewrap"><div class="phd-rule"></div></div></header>`;
 }
@@ -201,7 +201,7 @@ function catPC() {
 }
 function statsPC() {
   return `<div class="wrap main"><section class="col" style="flex-basis:100%">
-    <div class="h2row"><h2>통계</h2><span style="margin-left:auto;font-size:13px;color:var(--faint)">'농촌진흥청' 기사 기준 · 30분마다 갱신</span></div>
+    <div class="h2row"><h2>농진청 통계</h2><span style="margin-left:auto;font-size:13px;color:var(--faint)">'농촌진흥청' 기사 기준 · 30분마다 갱신</span></div>
     ${statsHTML(true)}</section></div>`;
 }
 function dexPC() {

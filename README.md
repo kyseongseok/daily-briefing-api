@@ -24,6 +24,7 @@ python3 tools/build.py
 - [x] 2단계: 네이버 뉴스 검색 연결 (`/api/news`, 통계는 `/api/stats` · '농촌진흥청' 기사만)
 - [x] 3단계: Supabase 저장 — PC·휴대폰 동기화(`/api/sync`), 팀 스크랩함(`/api/team`)
 - [x] 4단계: Vercel 배포
+- [x] 농진청 기사 검색 (`/api/search`, 농진청 통계 화면 맨 위 검색창 · 최근 3개월)
 - [ ] 5단계: 매일 기사 수 자동 기록 (통계)
 
 ### 이따가 할 일

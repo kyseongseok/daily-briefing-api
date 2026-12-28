@@ -2,6 +2,19 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "crons": [
-    { "path": "/api/stats-save", "schedule": "30 15 * * *" }
+    {"path": "/api/stats-save", "schedule": "30 15 * * *"},
+    {"path": "/api/stats-save?kst=07", "schedule": "5 22 * * *"},
+    {"path": "/api/stats-save?kst=09", "schedule": "5 0 * * *"},
+    {"path": "/api/stats-save?kst=10", "schedule": "5 1 * * *"},
+    {"path": "/api/stats-save?kst=11", "schedule": "5 2 * * *"},
+    {"path": "/api/stats-save?kst=12", "schedule": "5 3 * * *"},
+    {"path": "/api/stats-save?kst=13", "schedule": "5 4 * * *"},
+    {"path": "/api/stats-save?kst=14", "schedule": "5 5 * * *"},
+    {"path": "/api/stats-save?kst=15", "schedule": "5 6 * * *"},
+    {"path": "/api/stats-save?kst=16", "schedule": "5 7 * * *"},
+    {"path": "/api/stats-save?kst=17", "schedule": "5 8 * * *"},
+    {"path": "/api/stats-save?kst=18", "schedule": "5 9 * * *"},
+    {"path": "/api/stats-save?kst=20", "schedule": "5 11 * * *"},
+    {"path": "/api/stats-save?kst=22", "schedule": "5 13 * * *"}
   ]
 }

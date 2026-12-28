@@ -5,8 +5,8 @@
 // - 같은 소식을 다룬 기사는 하나로 묶고 매체 수(media)와 관련 기사(rel)를 붙여 돌려준다
 // - 결과는 Vercel 캐시에 10분 보관해서 여러 사람이 열어도 네이버 호출은 적게 나간다
 
-const HUB = "https://naverapihub.apigw.ntruss.com/search/v1/news";
-const LEGACY = "https://openapi.naver.com/v1/search/news.json";
+// - 네이버 호출은 _naver.js 에서. 2027-01-25 16시부터 바뀌는 기준(최신순 없음·20건씩)도 거기서 처리
+import { recent, isNew } from "./_naver.js";
 
 export const PRESS = {
   "chosun.com": "조선일보", "joongang.co.kr": "중앙일보", "donga.com": "동아일보", "hani.co.kr": "한겨레", "khan.co.kr": "경향신문",
@@ -42,15 +42,6 @@ const JOSA = /(으로|에서|에게|까지|부터|은|는|이|가|을|를|의|�
 const words = (t) => new Set(t.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).map((w) => (w.length >= 3 ? w.replace(JOSA, "") : w)).filter((w) => w.length >= 2));
 // 제목 단어가 3개 이상 겹치고, 짧은 쪽 제목의 60% 이상이 같으면 같은 소식으로 본다
 function similar(a, b) { let n = 0; for (const w of a) if (b.has(w)) n++; return n >= 3 ? n / Math.min(a.size, b.size || 1) : 0; }
-
-export async function search(query, { id, secret, legacy }, { display = 40, start = 1 } = {}) {
-  const url = `${legacy ? LEGACY : HUB}?query=${encodeURIComponent(query)}&display=${display}&start=${start}&sort=date`;
-  const headers = legacy ? { "X-Naver-Client-Id": id, "X-Naver-Client-Secret": secret } : { "X-NCP-APIGW-API-KEY-ID": id, "X-NCP-APIGW-API-KEY": secret };
-  const r = await fetch(url, { headers });
-  if (!r.ok) throw new Error(`naver ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const j = await r.json();
-  return j.items || [];
-}
 
 export function group(items, ex = [], dayMs = 36 * 3600 * 1000, now = Date.now()) {
   const exl = ex.map((e) => e.toLowerCase()).filter(Boolean);
@@ -91,7 +82,7 @@ export default async function handler(req, res) {
   if (!q.length) return res.status(400).json({ error: "검색어(q)가 필요해요" });
   try {
     const opt = { id, secret, legacy: process.env.NAVER_API_MODE === "legacy" };
-    const res1 = await Promise.allSettled(q.map((w) => search(w, opt)));
+    const res1 = await Promise.allSettled(q.map((w) => recent(w, opt)));
     const ok = res1.filter((r) => r.status === "fulfilled");
     if (!ok.length) { res.setHeader("Cache-Control", "no-store"); return res.status(502).json({ error: "naver: " + String(res1[0].reason && res1[0].reason.message || "fail").slice(0, 200) }); }
     // 검색어마다 번갈아 골라서 한 검색어(예: 인공지능)가 30개를 다 차지하지 않게
@@ -110,7 +101,7 @@ export default async function handler(req, res) {
     const wide = items.length < 5;
     if (wide) items = pick(7 * 24 * 3600 * 1000);
     // 일부 검색어만 실패했으면 짧게만 캐시
-    res.setHeader("Cache-Control", ok.length === q.length ? "s-maxage=600, stale-while-revalidate=1800" : "s-maxage=60");
+    res.setHeader("Cache-Control", ok.length === q.length ? `s-maxage=${isNew() ? 900 : 600}, stale-while-revalidate=1800` : "s-maxage=60");
     res.status(200).json({ items, wide, at: Date.now() });
   } catch (e) {
     res.status(502).json({ error: String(e.message || e) });

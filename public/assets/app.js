@@ -1384,7 +1384,7 @@ async function runSearch(app, rerender) {
   const cur = S.sq = { q, per: 90, loading: true, items: [] }; S.sqAt = 0; rerender();
   let j = null; try { const r = await fetch("/api/search?q=" + encodeURIComponent(q)); if (r.ok) j = await r.json(); } catch (e) {}
   if (S.sq !== cur) return; // 그사이 다른 말을 찾았거나 닫음
-  Object.assign(cur, { loading: false, error: !j, raw: (j && j.items) || [], wide: !!(j && j.wide), cut: (j && j.cut) || 0 });
+  Object.assign(cur, { loading: false, error: !j, raw: (j && j.items) || [], wide: !!(j && j.wide), cut: (j && j.cut) || 0, part: !!(j && j.part) });
   rerender();
 }
 function sqMark(t, q) {
@@ -1409,14 +1409,14 @@ function sqHTML() {
     <div class="cl-tabs">${SQ_PER.map(([p, nm]) => `<button type="button" data-sqper="${p}" aria-pressed="${s.per === p}">${nm} <b>${inP(p).length}</b></button>`).join("")}</div>
     ${s.wide ? `<div class="st-warn">농진청 이름이 함께 나온 기사는 없어서, 검색어만으로 찾은 기사예요.</div>` : ""}${s.error ? `<div class="st-warn">연결이 안 돼서 저장된 목록에서만 찾았어요.</div>` : ""}
     <div class="sd-list">${list.map(row).join("") || `<div class="none">${none}</div>`}</div>
-    ${s.cut ? `<div class="st-note small">기사가 많아 ${md(new Date(s.cut))} 이전은 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : ""}</section>
+    ${s.cut ? `<div class="st-note small">기사가 많아 ${md(new Date(s.cut))} 이전은 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : s.part ? `<div class="st-note small">기사가 많아 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : ""}</section>
     <button type="button" class="sq-back" data-sqclear>검색 닫고 통계 보기</button>`;
 }
 function statsHTML(wide) {
   if (S.sq) return `<div class="st${wide ? " st-wide" : ""}">${sqBarHTML()}${sqHTML()}</div>`;
   const per = [[7, "최근 1주"], [30, "최근 1개월"], [90, "최근 3개월"]];
   const tabs = sqBarHTML() + `<div class="st-per" role="tablist">${per.map(([p, nm]) => `<button type="button" role="tab" data-period="${p}" aria-selected="${S.statPeriod === p}">${nm}</button>`).join("")}</div>`;
-  const head = `<section class="st-info"><b>'${STAT_WORD}'이 들어간 기사 통계</b><p>내 분야 검색어와 상관없이, 기사 제목이나 내용에 '${STAT_WORD}'이 들어간 기사만 세요. 모든 사람이 같은 숫자를 봐요.</p></section>`;
+  const head = `<section class="st-info"><b>'${STAT_WORD}'이 들어간 기사 통계</b><p>내 분야 검색어와 상관없이, 기사 제목이나 내용에 '${STAT_WORD}'이 들어간 기사만 세요. 모든 사람이 같은 숫자를 봐요.${S.rda && S.rda.limited ? " 2027년 1월 25일부터 네이버가 주는 기사 수가 줄어서, 그 뒤 숫자는 실제보다 적을 수 있어요." : ""}</p></section>`;
   if (!S.rda) return `<div class="st${wide ? " st-wide" : ""}">${tabs}${head}${statsLoadingHTML()}</div>`;
   if (S.rda.error) return `<div class="st${wide ? " st-wide" : ""}">${tabs}${head}<div class="st-warn">통계를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div></div>`;
   const D = statsData(), from = fromKey(S.rda.from);

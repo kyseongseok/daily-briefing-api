@@ -3,7 +3,11 @@
 // - 키는 Vercel 환경변수 NAVER_CLIENT_ID, NAVER_CLIENT_SECRET 에만 둔다 (코드·브라우저에 노출하지 않음)
 // - 기본은 NAVER API HUB 방식. 예전 개발자센터 키를 쓸 때만 NAVER_API_MODE=legacy
 // - 같은 소식을 다룬 기사는 하나로 묶고 매체 수(media)와 관련 기사(rel)를 붙여 돌려준다
-// - 결과는 Vercel 캐시에 10분 보관해서 여러 사람이 열어도 네이버 호출은 적게 나간다
+// - 결과는 Vercel 캐시에 10분(새 규격부터는 30분) 보관해서 여러 사람이 열어도 네이버 호출은 적게 나간다
+//
+// 네이버 새 규격 (2027-01-25 16:00부터): 한 번에 20건 · 검색어당 200건 · 최신순 정렬 없음 · 하루 5,000회 · 1초 20회
+// - 그 전까지는 지금처럼 최신순으로 받고, 시각이 되면 자동으로 새 방식(정확도순 20건씩 + 검색어에 날짜 붙이기)으로 바뀜
+// - 환경변수 NAVER_SPEC=new 를 넣으면 미리 새 방식으로 돌려 볼 수 있음
 
 const HUB = "https://naverapihub.apigw.ntruss.com/search/v1/news";
 const LEGACY = "https://openapi.naver.com/v1/search/news.json";
@@ -43,13 +47,67 @@ const words = (t) => new Set(t.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).ma
 // 제목 단어가 3개 이상 겹치고, 짧은 쪽 제목의 60% 이상이 같으면 같은 소식으로 본다
 function similar(a, b) { let n = 0; for (const w of a) if (b.has(w)) n++; return n >= 3 ? n / Math.min(a.size, b.size || 1) : 0; }
 
+const NEW_SPEC_AT = Date.parse("2027-01-25T15:30:00+09:00"); // 바뀌는 시각보다 30분 먼저
+export const newSpec = () => process.env.NAVER_SPEC === "new" || Date.now() >= NEW_SPEC_AT;
+export const PAGE = 20; // 새 규격에서 한 번에 받을 수 있는 최대 건수
+const HOUR = 3600 * 1000;
+export const dayKey = (t) => new Date(t + 9 * HOUR).toISOString().slice(0, 10); // 한국 시간 기준 날짜
+const dayWord = (t) => new Date(t + 9 * HOUR).getUTCDate() + "일"; // "28일"
+const at = (it) => Date.parse(it.pubDate) || 0;
+
+// 1초 20회 한도를 넘지 않게 호출 사이를 60ms씩 띄움 (새 규격에서만)
+let slot = 0;
+async function turn() { const now = Date.now(); slot = Math.max(now, slot + 60); if (slot > now) await new Promise((ok) => setTimeout(ok, slot - now)); }
+
 export async function search(query, { id, secret, legacy }, { display = 40, start = 1 } = {}) {
-  const url = `${legacy ? LEGACY : HUB}?query=${encodeURIComponent(query)}&display=${display}&start=${start}&sort=date`;
+  const fresh = newSpec();
+  const url = `${legacy ? LEGACY : HUB}?query=${encodeURIComponent(query)}&display=${fresh ? Math.min(display, PAGE) : display}&start=${start}${fresh ? "" : "&sort=date"}`;
   const headers = legacy ? { "X-Naver-Client-Id": id, "X-Naver-Client-Secret": secret } : { "X-NCP-APIGW-API-KEY-ID": id, "X-NCP-APIGW-API-KEY": secret };
-  const r = await fetch(url, { headers });
-  if (!r.ok) throw new Error(`naver ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const j = await r.json();
-  return j.items || [];
+  for (let retry = 0; ; retry++) {
+    if (fresh) await turn();
+    const r = await fetch(url, { headers });
+    if (r.status === 429 && retry < 2) { await new Promise((ok) => setTimeout(ok, 500 * (retry + 1))); continue; } // 잠깐 몰렸으면 쉬었다 다시
+    if (!r.ok) throw new Error(`naver ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const j = await r.json();
+    return j.items || [];
+  }
+}
+
+/* 새 규격용: 정확도순으로 20건씩 여러 쪽. 한 쪽에 since 이후 기사가 하나도 없으면 멈춤 */
+export async function pages(query, opt, n, since = 0) {
+  const out = [];
+  for (let p = 0; p < n; p++) {
+    const page = await search(query, opt, { display: PAGE, start: p * PAGE + 1 });
+    out.push(...page);
+    if (page.length < PAGE || !page.some((it) => at(it) >= since)) break;
+  }
+  return out;
+}
+/* 여러 검색을 한꺼번에: 일부가 실패해도 나머지는 살리고, 모두 실패하면 오류 */
+export async function gather(jobs) {
+  const rs = await Promise.allSettled(jobs), ok = rs.filter((r) => r.status === "fulfilled");
+  if (!ok.length) throw rs[0].reason;
+  return ok.flatMap((r) => r.value);
+}
+
+/* 검색어 하나의 최근 기사. 새 규격에서는 최신순이 없어서 '검색어 28일'처럼 날짜를 붙여 오늘 기사를 끌어올림 */
+async function latest(word, opt) {
+  if (!newSpec()) return search(word, opt);
+  const now = Date.now(), since = now - 36 * HOUR, morning = new Date(now + 9 * HOUR).getUTCHours() < 12;
+  const jobs = [pages(`${word} ${dayWord(now)}`, opt, 3, since), pages(word, opt, 3, since)];
+  if (morning) jobs.push(pages(`${word} ${dayWord(now - 24 * HOUR)}`, opt, 2, since)); // 오전에는 오늘 기사가 적어서 어제 날짜도
+  return gather(jobs);
+}
+/* 같은 검색어를 여러 사람이 다른 분야 구성으로 써도 네이버는 한 번만 부르게, 검색어별로 잠시 보관 */
+const kept = new Map();
+export const keepMs = () => (newSpec() ? 30 : 10) * 60000;
+function latestKept(word, opt) {
+  const had = kept.get(word);
+  if (had && Date.now() - had.t < keepMs()) return had.p;
+  const p = latest(word, opt); kept.set(word, { t: Date.now(), p });
+  p.catch(() => { if (kept.get(word)?.p === p) kept.delete(word); }); // 실패는 보관하지 않음
+  if (kept.size > 300) kept.delete(kept.keys().next().value);
+  return p;
 }
 
 export function group(items, ex = [], dayMs = 36 * 3600 * 1000, now = Date.now()) {
@@ -91,7 +149,7 @@ export default async function handler(req, res) {
   if (!q.length) return res.status(400).json({ error: "검색어(q)가 필요해요" });
   try {
     const opt = { id, secret, legacy: process.env.NAVER_API_MODE === "legacy" };
-    const res1 = await Promise.allSettled(q.map((w) => search(w, opt)));
+    const res1 = await Promise.allSettled(q.map((w) => latestKept(w, opt)));
     const ok = res1.filter((r) => r.status === "fulfilled");
     if (!ok.length) { res.setHeader("Cache-Control", "no-store"); return res.status(502).json({ error: "naver: " + String(res1[0].reason && res1[0].reason.message || "fail").slice(0, 200) }); }
     // 검색어마다 번갈아 골라서 한 검색어(예: 인공지능)가 30개를 다 차지하지 않게
@@ -110,7 +168,7 @@ export default async function handler(req, res) {
     const wide = items.length < 5;
     if (wide) items = pick(7 * 24 * 3600 * 1000);
     // 일부 검색어만 실패했으면 짧게만 캐시
-    res.setHeader("Cache-Control", ok.length === q.length ? "s-maxage=600, stale-while-revalidate=1800" : "s-maxage=60");
+    res.setHeader("Cache-Control", ok.length === q.length ? `s-maxage=${keepMs() / 1000}, stale-while-revalidate=1800` : "s-maxage=60");
     res.status(200).json({ items, wide, at: Date.now() });
   } catch (e) {
     res.status(502).json({ error: String(e.message || e) });

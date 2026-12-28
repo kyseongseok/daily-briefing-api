@@ -142,7 +142,7 @@ const app = $("#app");
 let tab = "today", drawer = false, quick = false, pcScrap = "mine";
 function headerPC() {
   return `<header class="phd"><div class="wrap"><div class="phd-date">${dotDate()}</div><div class="brand">DAILY <b>BRIEFING</b></div>
-    <nav class="pnav" aria-label="주 메뉴">${[["today", "오늘"], ["topics", "분야별"], ["stats", "농진청 통계"], ["scrap", "스크랩함"], ["dex", "도감"]].map(([k, nm]) => `<button type="button" data-tab="${k}" ${tab === k || (tab === "cat" && k === "topics") ? 'aria-current="page"' : ""}>${nm}</button>`).join("")}</nav>
+    <nav class="pnav" aria-label="주 메뉴">${[["today", "오늘"], ["topics", "분야별"], ["rda", "농진청 소식"], ["scrap", "스크랩함"], ["dex", "도감"]].map(([k, nm]) => `<button type="button" data-tab="${k}" ${tab === k || (tab === "cat" && k === "topics") ? 'aria-current="page"' : ""}>${nm}</button>`).join("")}</nav>
     <div class="pacts"><button type="button" class="act" data-refresh>${ICON.refresh}새로고침</button><span class="qwrap"><button type="button" class="act" data-quick aria-label="글자 크기" aria-expanded="${quick}" style="font-size:15px;font-weight:800">가±</button>${quick ? quickPC() : ""}</span><button type="button" class="act" data-drawer>${ICON.gear}설정</button></div></div>
     <div class="wrap rulewrap"><div class="phd-rule"></div></div></header>`;
 }
@@ -199,10 +199,10 @@ function catPC() {
   return `<div class="wrap main"><section class="col" style="flex-basis:100%;max-width:820px;margin:0 auto">
     <button type="button" class="backbtn" data-back>‹ 분야별</button>${catDetailHTML(S.catView.id, true)}</section></div>`;
 }
-function statsPC() {
+function rdaPC() {
   return `<div class="wrap main"><section class="col" style="flex-basis:100%">
-    <div class="h2row"><h2>농진청 통계</h2><span style="margin-left:auto;font-size:13px;color:var(--faint)">'농촌진흥청' 기사 기준 · 30분마다 갱신</span></div>
-    ${statsHTML(true)}</section></div>`;
+    <div class="h2row"><h2>농진청 소식</h2></div>
+    ${rdaHTML(true)}</section></div>`;
 }
 function dexPC() {
   return `<div class="wrap main"><section class="col">
@@ -226,20 +226,19 @@ function drawerHTML() {
     <section class="card" style="gap:2px"><h3 style="padding-bottom:6px">내 분야</h3>${S.cats.map((c) => `<button type="button" class="mycat" data-edit="${c.id}" style="${cvars(c)}"><i></i>${esc(c.name)}<span>검색어 ${(c.words || []).length}개</span><em>수정 ›</em></button>`).join("")}</section>
     <section class="card"><h3>PC·휴대폰 동기화 <button type="button" class="qhelp" data-synchelp aria-label="동기화 사용 방법">?</button></h3><small style="font-size:13px;color:var(--sub)">${esc(syncLine())}</small><button type="button" class="act" style="justify-content:center" data-sync>코드 보기 · 기기 연결</button></section>
     <button type="button" class="act" style="justify-content:center" data-tour>사용 안내 다시 보기</button>
-    <button type="button" class="act" style="justify-content:center" data-rules>통계 단어 규칙 (부정·긍정 나누기)</button>
     ${CREDIT}
   </aside>`;
 }
 function render() {
   applyAppVars(app);
-  $("#screen").innerHTML = headerPC() + { today: todayPC, topics: topicsPC, cat: catPC, stats: statsPC, scrap: scrapPC, dex: dexPC }[tab]() + drawerHTML();
+  $("#screen").innerHTML = headerPC() + { today: todayPC, topics: topicsPC, cat: catPC, rda: rdaPC, scrap: scrapPC, dex: dexPC }[tab]() + drawerHTML();
   if (tab === "dex" && 5 - (DEX.days % 5) === 1) { const e = $(".dx-egg", app); if (e) e.classList.add("wob"); }
   applyFX(app);
 }
 loadPrefs(); loadDex();
 bindCommon(app, render);
 bindSync(app, render);
-bindStats(app, render);
+bindRda(app, render);
 bindCat(app, render);
 bindTeams(app, render, (id) => { pcScrap = id; tab = "scrap"; });
 app.addEventListener("click", (e) => {
@@ -249,7 +248,6 @@ app.addEventListener("click", (e) => {
   if (b.dataset.quick !== undefined) { quick = !quick; render(); return; }
   if (b.dataset.drawer !== undefined) { drawer = true; quick = false; render(); return; }
   if ((b.dataset.sync !== undefined || b.dataset.synchelp !== undefined) && drawer) { drawer = false; render(); S.sheet = { kind: b.dataset.sync !== undefined ? "sync" : "syncHelp" }; renderSheet(app); return; }
-  if (b.dataset.rules !== undefined && drawer) { drawer = false; render(); S.rdraft = null; S.sheet = { kind: "rules" }; renderSheet(app); return; } // 규칙 화면이 설정 창에 가려지지 않게
   if (b.dataset.edit && drawer) { drawer = false; render(); openSheet(app, "edit", b.dataset.edit); return; }
   if (b.dataset.closedrawer !== undefined) { drawer = false; render(); return; }
   if (b.dataset.tour !== undefined) { drawer = false; render(); tour(); return; }
@@ -266,7 +264,8 @@ app.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && drawer) { drawer = false; render(); } });
 function tour() { startTour(app, (t) => { if (t !== tab) { tab = t; drawer = false; render(); window.scrollTo(0, 0); } }, render); }
 bootNews(render);
-const firstTour = () => { if (!tourSeen()) tour(); };
+S.afterTour = () => showNotice(app);
+const firstTour = () => { if (!tourSeen()) tour(); else setTimeout(S.afterTour, 600); };
 if (!sessionStorage.getItem("db-intro")) { sessionStorage.setItem("db-intro", "1"); playIntro(app, firstTour); } else firstTour();
 </script>
 </body>

@@ -73,7 +73,7 @@ const ICON = {
 /* 날짜: 실제 오늘 */
 const TODAY = new Date();
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-// 밤새 켜 둔 화면은 날이 바뀐 뒤 다시 볼 때 새로 열어서 오늘 기사·출석·통계로 바꿈
+// 밤새 켜 둔 화면은 날이 바뀐 뒤 다시 볼 때 새로 열어서 오늘 기사·출석으로 바꿈
 const BOOT_DAY = todayKey();
 const dayCheck = () => { if (document.visibilityState === "visible" && todayKey() !== BOOT_DAY) location.reload(); };
 document.addEventListener("visibilitychange", dayCheck); setInterval(dayCheck, 10 * 60000);
@@ -177,7 +177,7 @@ function newPill(app, n) {
 async function refreshNews(app, btn, rerender, onNew) {
   btn.classList.remove("spin"); void btn.offsetWidth; btn.classList.add("spin");
   const before = new Set(S.arts.map((a) => a.id));
-  fetchStats(true).then(rerender);
+  fetchRda(true).then(rerender);
   try {
     applyNews(await fetchNews()); NEWS_AT = Date.now();
     const fresh = S.arts.filter((a) => !before.has(a.id));
@@ -196,7 +196,7 @@ async function autoRefresh(rerender) {
   autoBusy = true;
   const app = document.getElementById("app"), before = new Set(S.arts.map((a) => a.id));
   try {
-    fetchStats(true).then(rerender);
+    fetchRda(true).then(rerender);
     applyNews(await fetchNews()); NEWS_AT = Date.now();
     const fresh = S.arts.filter((a) => !before.has(a.id));
     fresh.forEach((a) => { a.fresh = true; });
@@ -208,7 +208,7 @@ async function autoRefresh(rerender) {
 /* 처음 열 때: 보관된 오늘 기사 → 바로 표시, 그 뒤 서버에서 최신으로 */
 async function bootNews(rerender) {
   loadCachedNews(); rerender();
-  fetchStats().then(rerender);
+  fetchRda().then(rerender);
   try { applyNews(await fetchNews()); NEWS_AT = Date.now(); rerender(); } catch (e) { /* 서버 준비 전에는 예시 기사 유지 */ }
   document.addEventListener("visibilitychange", () => autoRefresh(rerender));
   window.addEventListener("pageshow", (e) => { if (e.persisted) autoRefresh(rerender); }); // 뒤로가기 캐시에서 돌아온 경우
@@ -315,7 +315,7 @@ function renderSheet(app) {
   const dim = document.createElement("div"); dim.className = "dim"; dim.dataset.close = "";
   const sh = document.createElement("section"); sh.className = "sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true");
   const k = S.sheet.kind;
-  sh.innerHTML = k === "share" ? shareSheet(S.sheet.arg) : k === "dex" ? dexSheet(S.sheet.arg) : k.startsWith("team") || k === "invite" ? teamSheet(k, S.sheet.arg) : k.startsWith("sync") ? syncSheet(k) : k === "statDay" ? statDaySheet(S.sheet.arg) : k === "statNeg" ? statNegSheet() : k === "rules" ? rulesSheet() : addSheet();
+  sh.innerHTML = k === "share" ? shareSheet(S.sheet.arg) : k === "dex" ? dexSheet(S.sheet.arg) : k.startsWith("team") || k === "invite" ? teamSheet(k, S.sheet.arg) : k.startsWith("sync") ? syncSheet(k) : addSheet();
   const keep = S.sheet.scroll || 0; requestAnimationFrame(() => { sh.scrollTop = keep; });
   app.append(dim, sh);
   if (k === "dex" && sh.querySelector(".dxc")) { sh.classList.add("dxc-sheet"); dim.classList.add("dxc-dim"); sh.setAttribute("aria-label", "도감 카드"); dexCardMount(sh); }
@@ -408,7 +408,7 @@ function gapOk(lastKey) {
 }
 /* 화면에 보이는 연속 출석: 평일을 빠진 뒤로는 다음 출석 전이라도 0으로 */
 const streakNow = () => (DEX.last === todayKey() || gapOk(DEX.last) ? DEX.streak : 0);
-/* 기사 하나 읽음 → 하루 3개면 출석. 오늘·분야별·스크랩·팀 스크랩함·통계 어디서 열어도 똑같이 셈 */
+/* 기사 하나 읽음 → 하루 3개면 출석. 오늘·분야별·스크랩·팀 스크랩함·농진청 소식 어디서 열어도 똑같이 셈 */
 function markRead(app, id) {
   if (S.readDay !== todayKey()) { S.read = new Set(); S.readDay = todayKey(); } // 밤새 켜 둔 화면: 날이 바뀌면 오늘 읽음을 새로 셈
   const was = S.read.has(id), before = S.read.size; S.read.add(id); savePrefs(); if (!was) { DEX.reads += 1; saveDex(); }
@@ -437,7 +437,7 @@ function bindCommon(app, rerender) {
   /* 같은 브라우저에 탭이 두 개 열려 있을 때: 다른 탭이 기록을 바꾸면 이 탭도 다시 읽음
      (안 그러면 이 탭의 예전 기록으로 덮어써서, 동기화가 그걸 '지운 것'으로 보고 모든 기기에서 지움) */
   window.addEventListener("storage", (e) => { if (e.key === STORE_KEY || e.key === DEX_KEY) { loadPrefs(); loadDex(); rerender(); } });
-  /* 링크로 바로 여는 기사(통계·팀 스크랩함): 링크는 그대로 열고 읽음만 셈 */
+  /* 링크로 바로 여는 기사(농진청 소식·팀 스크랩함): 링크는 그대로 열고 읽음만 셈 */
   app.addEventListener("click", (e) => {
     const a = e.target.closest("a[data-rd]"); if (!a || !app.contains(a)) return;
     markRead(app, a.dataset.rd); setTimeout(rerender, 0);
@@ -1185,206 +1185,51 @@ function bindSync(app, rerender) {
 }
 const CREDIT = `<div class="credit">연구정책국 연구정책과<span>Kyeong-seok Kwon</span></div>`;
 
-/* ── 통계: '농촌진흥청'이 들어간 기사만 센다 (/api/stats) ──
-   - 내 분야 검색어와 상관없이 모두 같은 기준
-   - 네이버에서 거슬러 받을 수 있는 날(최대 1,000건)은 바로 채우고, 그 전 기간은 매일 기록이 쌓이면서 채워짐(5단계) */
-const STAT_WORD = "농촌진흥청", STATS_KEY = "daily-briefing-stats-v2";
-/* ── 통계 긍정·부정 분류 (모든 사람 공통 단어 규칙) ──
-   순서: 예외 표현 지우기 → 부정 단어 있으면 '부정' → 피해 단어가 있고 대응·긍정 단어가 없으면 '현장피해'
-         → 긍정 단어 있으면 '긍정' → 나머지 '중립'. 관리자가 기사별로 직접 고친 분류(fix)가 가장 먼저.
-   기본값은 2026년 11월 기사 약 2,000건으로 다듬은 것. 매달 1일 함께 점검하며 고쳐 나감 */
-const DEFAULT_RULES = {
-  v: 4, // 기본 규칙 판 번호. 서버에 저장된 규칙이 이보다 옛 판이면(옛 화면에서 저장된 것) 단어 묶음은 이 기본 규칙을 쓰고, 기사별로 고친 분류만 살림
-  neg: ["의혹", "논란", "비판", "질타", "지적", "도마", "뭇매", "철퇴", "과징금", "해킹", "부적정", "쌈짓돈", "혈세", "낮잠", "둔갑", "허위", "표절", "특혜", "갑질", "비리", "횡령", "징계", "무산", "어겼", "소송", "행정심판", "책임론", "삭감", "늑장", "뒷북", "맹탕", "엉터리", "구멍", "턱없이", "무용지물", "껍데기", "전락", "파기", "사실상 실패", "차별", "뒤통수", "두집살림", "헛바퀴", "뒷전", "빨간불", "준다더니", "한다더니", "된다더니", "외치더니", "약속하더니", "%뿐", "％뿐", "'0건'", "‘0건’", "못 미쳐", "비중 하락", "비중은 하락", "비중은 오히려 하락", "후퇴", "유명무실", "저조", "삐걱", "난항", "의문", "사업 중단", "만에 중단", "불법 개조", "여전히 유통", "달랑", "겉돌", "장롱", "역대 최저", "비중 뒷걸음", "손실보상 미흡", "골든타임’ 놓쳐", "골든타임' 놓쳐", "골든타임 놓쳐", "보상은 '반토막'", "손실보상 사각지대", "경보 대상선 제외", "방역 소홀로", "대책 못 믿겠다", "현실과 동떨어진 토마토 손실보상", "소득 없는 손실보상", "보상 ‘사각지대’"],
-  weak: ["방치", "사각지대", "유출", "개인정보", "부실", "낭비", "적발", "위반", "반발", "항의", "불만", "불신", "축소", "위축", "미흡", "미비", "실효성", "허점", "외면", "혼선", "잡음", "그쳐", "불과", "공석", "휘청"],
-  ctx: ["농진청", "농촌진흥청", "진흥청", "정부", "예산", "국감", "국정감사", "의원", "정책", "사업", "기관", "공공", "행정", "감독", "감사", "연구비", "직원", "공무원", "청장", "위탁", "보안", "R&D", "농정", "지자체", "개보위", "개인정보위", "농기원", "농업기술원", "컨트롤타워"],
-  life: ["하면", "먹으면", "마시면", "에 좋은", "좋을까", "증상", "건강", "질환", "피부", "다이어트", "레시피", "요리", "고르는 법", "보관법", "꿀팁"],
-  out: ["확진", "전량 폐기", "살처분", "국내 첫 확인", "국내 첫 확산", "첫 발생", "농가 확산", "잇단 감염", "망연자실", "피해현장", "피해 현장", "피해과", "초토화", "쑥대밭", "직격탄", "줄폐사", "확산세", "확산 추세", "전국확산", "초비상", "습격", "피해 확산", "몸살", "우수수", "서도 발생", "농가도 피해", "바이러스' 발생", "바이러스’ 발생", "농사 접는", "줄줄이 폐기", "농가 감염", "바이러스' 감염", "바이러스’ 감염", "도 토마토 바이러스 발생", "개 농가 발생", "토마토 바이러스", "토마토바이러스", "토마토갈색주름", "토마토갈색무름병", "토마토 검역바이러스", "토마토 고병원성 바이러스", "토마토 농가 신종 바이러스", "바이러스 발생 토마토", "감염 토마토", "토마토 폐기", "토마토 농가 손실보상", "토마토 농가 보상", "피해 심해지자", "폐작", "파종기 놓쳐", "농업재해 지정", "농업재해 인정", "토마토 갈색바이러스", "이상기후 여파", "토마토갈색", "마리 폐사", "맥류 파종 지연 현장", "토마토 농가 \"바이러스 피해", "파종 늦어져 생산 차질", "감귤 피해 신고", "덮친 이상기후", "이상기후가 덮친", "가을비에 썩어", "파종 늦어져…정부", "파종 지연…정부보급종", "보리·밀 못 심어", "㏊ 침수 피해", "농작물 피해신고", "우박 농업피해", "농작물 피해 5969㏊", "우박 피해 예상", "호우·우박 피해 긴급 점검", "피해 및 대비상황 긴급점검", "우박 피해 신속 대응", "농작물 5969ha 피해", "피해 신고 5969ha", "피해 신고만 5740", "우박 피해농가", "파종 지연 현장 긴", "우박 피해 본", "토마토 농가들, 보상 기준", "토마토 농가 방제 총력", "정식 지연 피해 대응", "가을비로 아주심기 지연", "비·우박 겹친", "줄줄이 폐사", "양파 재배 피해 대응", "제주 우박 피해", "제주 우박피해", "5969㏊ 피해 신고", "제주지역 우박 피해 복구", "덮친 우박", "서귀포 우박 농작물 피해", "우박·호우 피해 점검", "겨울비…양파·딸기 농가 시름", "우박에 감귤·월동무 피해", "농작물 5740㏊ 피해", "덮친 기상재해", "덮친 ‘슈퍼 엘니뇨’", "우박 피해 농가 지원", "장미 농가 '울상'", "씨앗도 못 뿌린", "콩도 못 거두고", "사료작물 생육 부진", "밀은 못 심고", "[사상 최악의 겨울 장마]", "때아닌 겨울장마에", "피해 감귤 시장격리", "파종 지연 기술지원", "우박 맞은", "마늘밭 우박 피해", "겨울무 우박 피해", "벼 수정불량", "농가에 복구비 190억", "토마토 모종 150만포기 폐기", "밀 파종 지연 대응 현장 점검", "밀 파종 지연 농가"],
-  dmg: ["피해", "감염", "바이러스", "병해충", "해충", "폭염", "냉해", "동해", "우박", "가뭄", "습해", "호우", "폐사", "비상", "열과", "일소", "고사", "사고", "중독", "위기", "재해", "병 확산", "병해 확산", "화상병", "구제역", "럼피스킨", "조류인플루엔자", "고병원성", "아프리카돼지열병", "ASF", "탄저병", "참변"],
-  mit: ["예방", "줄인", "줄여", "줄이", "감소", "막는", "막아", "막고", "차단", "대응", "대비", "방제", "극복", "최소화", "저감", "방지", "복구", "지원", "요령", "기술", "관리", "대책", "주의", "당부", "점검", "해법", "대안", "뚝", "훈련", "캠페인", "교육", "진단", "안전", "수칙", "신고", "감지", "선별", "토론회", "주의보", "예찰", "연구", "경보", "알림", "알린", "알려", "알리", "정보", "미리", "예측", "예보", "재정리", "분석", "검토", "세요", "해야", "려면", "유의", "살리기", "천적", "친환경", "규명", "분포", "월동", "제어", "잡는", "잡고", "지킨다", "버티는", "견뎌", "품종", "저항성", "바로알기", "골라내", "제거", "살포", "뿌려", "심어야", "하향", "강화", "단축", "추진", "키트", "전달", "생태", "기상도", "경각심", "이길", "찾는다", "강한", "강하고", "줘야", "철저", "꼼짝마", "프로젝트", "출발선", "없앤다", "바꿔달라", "제정안", "발의", "책무", "법안", "개정안", "개발", "협약", "MOU", "맞손", "손잡", "출시", "첫선", "공개", "겨울나기", "회복", "사실은 이렇습니다", "고온 적응", "판정 기준", "겨울 난다", "판단 기준", "10만건 개방", "10만 건 개방", "북한 식량작물", "북한 쌀·옥수수", "피해 2년 연속"],
-  pos: ["성공", "절감", "향상", "입증", "효과", "호평", "인기", "특허", "기술이전", "수출", "돌파", "성과", "늘어", "혁신상", "세계서 인정", "세계도 인정", "높였다", "정부 포상", "배 늘었다", "2배 넘었다", "공공인적자원개발 경연", "2배 이상 높여", "생산성 76.4% 증대", "에콰도르 들녘 바꾼", "대한민국 공무원상", "공공앱 629개 중 최우수", "최우수 공공 앱으로 선정", "올해 최우수 공공앱 선정"],
-  ex: ["절감 기술 확산", "기술 확산", "현장 확산", "보급 확산", "확산 보급", "확산 속도", "확산 박차", "급부상", "지적재산", "감사패", "청렴", "국정감사 답변", "질의 답변", "유출 여부", "사고조사", "재해율", "차별화", "신고배", "신고 배", "‘신고’", "'신고'", "“신고”", "\"신고\"", "분위기", "사고사망률", "동해안", "중대재해", "구멍병", "구멍 뚫", "세균구멍", "무리 비상", "혁신도시", "혁신 대학", "절감 기술", "성과공유회", "성과 공유회", "성과 평가", "피해 우려", "다이어트 효과", "가능성과", "수출 지원", "특허 출원", "수출 딸기용", "수출용 딸기", "딸기 수출길", "성과확산 경진 결과", "기후위기", "기후 위기", "현장 성과로", "주의→", "효과 물과 비슷", "파급효과", "성과 공유", "감기에 효과", "내한성과", "감기 치료에 효과", "발효과학", "멸종위기", "기후소송", "절감 기대", "절감 해법", "절감 방안", "늘어난 이유", "성과공유", "성과평", "성과관리", "기술이전 편의", "성과 한자리에", "성과 하나로", "성과 확산", "수출의 속사정", "효과 확인", "항산화 효과", "선한 바이러스", "수면 개선 효과", "성과 점검", "기술이전 서비스", "성과확산 경진", "수면에 효과", "성과확산 우수사례", "대응체계' 호평", "성과 공...", "높이는 효과", "의심 증상", "정책 성과 인정받아", "성과 인정…전국 공모전 대상", "수출용 접목선인장", "컨설팅 성과 전국", "‘명가’ 입증", "항암 효과 있는", "치유농업 효과", "기상재해 위험", "내 밭 기상재해", "바이러스 없는", "가뭄 견디고", "수출 현장 점검", "김치 수요 늘어", "분석 효과 입증", "성과·우수 사례 공유", "수면 효과", "성과 전국 대상", "성공 길잡이", "소재화 성공", "사과 재배기술 성과", "수출 경쟁력 높일", "농업재해 대응 성과", "치유농업 성과 인정", "경영비 절감 R&D", "효과를 높이기 위한", "중심 방제 성과", "절감 추진", "한식 연구성과로", "생산성 평균 15% 향상", "생산성 15% 높였다", "에너지 절감부터", "풀어주는 효과", "추위 피해 뒤", "적용 성과 및", "습해 우려", "농어촌 성과 입증", "[성과] 임무 수행", "실천시범사업 성과", "강풍·호우…농진청", "소득 12억 성과", "민원성과", "돌파구 찾는다", "치유 효과 높인", "첫 국가 성과", "활동·성과 돌아봐", "청년농 70여 명 성과", "'0건' 달성", "우수 성과 26점", "재해 대응 성과 입증", "대추 신기술 성과", "외래 병해충 역학조사과", "성과보고회", "독창적 기술로 농가 소득 높였다", "교육 성과 빛났다", "교육성과 인정", "수출 30억달러 목표", "수출 2030년 30억弗로", "포도 성공모델", "현장기술 성과 인정", "돌파구 마련을", "기술보급 성과 빛났다", "농작업 지원 성과", "가뭄에도 '속잎끝마름'", "잎이 우수수", "부를 ‘봄철 해충", "사료비 절감", "이전 성과 앞세워", "농업기술 성과 인정", "매출 50% 늘어", "AI 경영 효과 입증", "고사리", "가뭄 뒤 비에", "태양광·열과", "균형발전 효과는", "양성 성과 거둬", "향상 도모", "장 청소 효과", "가뭄 반응 조절", "감염까지 찾아낸다", "개발 성과···2026 농업기술대상", "혁신 성과…전국 3위", "농업 분야서 기술력 입증", "계절감", "10곳으로 늘어", "전국 최우수 성과", "경축순환농업 성과", "전국 무대서 경쟁력 입증", "수출단지", "성과보고...", "수출 전략", "[사고]", "수출 기술지원", "수출 전 과정", "잠복 감염", "개선 성과로", "연말 성과 풍성", "사료 원료 입증", "언 피해 주...", "실증 성과 사례", "화장품은 수출", "현장 기술보급 성과", "몸살 기운", "안전교육 성과", "수출은 웃는데", "둔갑 막는다", "세계 작물 습격", "농기계 교육 호평", "실이 늘어나는", "없애면 연 10억원 절감", "난방비 절감법", "가능성 입증", "역량 입증", "확산 사업' 성과", "촉촉해야 인기", "‘귀리’ 효과", "절감 요령", "행정 성과", "수출입", "미래농업 경쟁력 입증", "소통의 성과", "공공기관 대성공", "말차 수출 확대", "연임 성공", "검은콩차’ 효과", "막으면 난방비 최대 20% 절감", "효과 불분명", "‘밀·보리’ 늘어", "과학적 품질 경쟁력 입증", "호빵 속 작은 구멍", "점적호스 구멍", "실시간 관리 기술 현장 실증 성공", "농촌지도사업 경쟁력 입증"],
-  fix: {},
-};
-const RULE_GROUPS = [
-  ["neg", "부정 (강함)", "제목에 하나라도 있으면 바로 ‘부정’. 가장 먼저 확인해요."],
-  ["weak", "부정 (약함)", "아래 ‘기관 맥락’ 단어가 제목에 같이 있을 때만 ‘부정’. 예: ‘방치하면 방광도 위험’은 중립, ‘개인정보 유출…농진청’은 부정."],
-  ["ctx", "기관 맥락", "약한 부정 단어를 부정으로 만드는 말이에요."],
-  ["life", "생활정보 표현", "건강·요리 같은 생활정보 기사예요. 이 말이 있으면 약한 부정과 현장피해로 보지 않아요(강한 부정은 그대로)."],
-  ["out", "현장피해 (확실)", "실제로 피해가 났다는 말이에요. ‘방제’ 같은 대응 단어가 같이 있어도 ‘현장피해’로 봐요. 예: ‘39개 농가 확진…공적 방제’."],
-  ["dmg", "현장피해", "피해 단어가 있어도 아래 ‘대응 단어’나 긍정 단어가 같이 있으면 중립으로 봐요."],
-  ["mit", "대응 단어", "피해 기사를 농촌진흥청의 대응 기사(중립)로 바꿔요."],
-  ["pos", "긍정", "부정·현장피해가 아니고 이 단어가 있으면 ‘긍정’."],
-  ["ex", "예외 표현", "이 말이 들어가면 그 부분은 지우고 판단해요. 예: ‘기술 확산’은 피해가 아님."],
-];
-const CLS = { neg: "부정", dmg: "현장피해", pos: "긍정", neu: "중립" };
-const RULES_KEY = "daily-briefing-rules";
-let RULES = DEFAULT_RULES, RULES_AT = null;
-const normRules = (r) => { const o = {}, cur = !!r && (r.v || 0) >= DEFAULT_RULES.v; ["neg", "weak", "ctx", "life", "out", "dmg", "mit", "pos", "ex"].forEach((g) => { o[g] = cur && Array.isArray(r[g]) ? r[g] : DEFAULT_RULES[g]; }); o.fix = (r && r.fix) || {}; o.v = DEFAULT_RULES.v; return o; };
-try { const c = JSON.parse(localStorage.getItem(RULES_KEY) || "null"); if (c && c.rules) { RULES = normRules(c.rules); RULES_AT = c.at; } } catch (e) {}
-async function fetchRules() {
-  try {
-    const r = await fetch(isAdmin() ? `/api/rules?fresh=${Date.now()}` : "/api/rules"); if (!r.ok) return;
-    const j = await r.json();
-    if (RULES_AT && j.updated_at && j.updated_at < RULES_AT) return; // 캐시에서 온 예전 규칙이면 무시
-    RULES = j.rules ? normRules(j.rules) : DEFAULT_RULES; RULES_AT = j.updated_at;
-    try { localStorage.setItem(RULES_KEY, JSON.stringify({ rules: j.rules, at: j.updated_at })); } catch (e) {}
-  } catch (e) {}
-}
-function classify(title, R = RULES) {
-  const t0 = String(title || "");
-  if (R.fix && R.fix[t0]) return { c: R.fix[t0], w: "", fixed: true };
-  let t = t0; (R.ex || []).forEach((e) => { if (e) t = t.split(e).join(" "); });
-  const hit = (g) => (R[g] || []).find((w) => w && t.includes(w));
-  const n = hit("neg"); if (n) return { c: "neg", w: n };
-  const life = hit("life"), wk = !life && hit("weak");
-  if (wk && hit("ctx")) return { c: "neg", w: wk };
-  const o = !life && hit("out"); if (o) return { c: "dmg", w: o }; // 확실한 피해: 대응 단어가 있어도 현장피해
-  const d = !life && hit("dmg"), p = hit("pos");
-  if (d && !hit("mit") && !p) return { c: "dmg", w: d };
-  if (p) return { c: "pos", w: p };
-  return { c: "neu", w: "" };
-}
-/* 제목에서 걸린 단어 표시 */
-function markTitle(t, k) { const h = esc(t); if (!k || !k.w) return h; const w = esc(k.w), i = h.indexOf(w); return i < 0 ? h : h.slice(0, i) + `<mark class="cl-${k.c}">${w}</mark>` + h.slice(i + w.length); }
-const isAdmin = () => { try { return !!sessionStorage.getItem("db-admin"); } catch (e) { return false; } };
-/* 하루 기사 목록 나누기 */
-function dayCls(v, R = RULES) { const o = { neg: 0, dmg: 0, pos: 0, neu: 0 }; ((v && v.list) || []).forEach((a) => { o[classify(a[0], R).c]++; }); return o; }
-
-S.statPeriod = 7; S.rda = null;
+/* ── 농진청 소식: 오늘의 주요 소식(/api/rda) + 기사 검색(/api/search) ──
+   기사 수 그래프와 긍정·부정 분류는 네이버 뉴스 검색 API 정책 변경으로 닫음 (2026-12) */
+const RDA_KEY = "daily-briefing-rda";
+["daily-briefing-stats-v2", "daily-briefing-rules"].forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} }); // 닫은 통계가 남긴 저장분 정리
+S.rda = null;
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
-const mdS = (d) => `${d.getMonth() + 1}.${d.getDate()}`;
 const dKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const fromKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
 const rdId = (link) => S.arts.find((a) => a.link === link)?.id || "u:" + String(link).slice(0, 200);
-async function fetchStats(force) {
-  const rp = fetchRules();
-  await fetchStatsOnly(force); await rp;
-}
-async function fetchStatsOnly(force) {
-  if (!force) try { const c = JSON.parse(localStorage.getItem(STATS_KEY) || "null"); if (c && c.today === dKey(new Date()) && Date.now() - c.at < 30 * 60000) { S.rda = c; return; } } catch (e) {}
+async function fetchRda(force) {
+  const fresh = (c) => c && c.day === dKey(new Date()) && Array.isArray(c.today);
+  if (!force) try { const c = JSON.parse(localStorage.getItem(RDA_KEY) || "null"); if (fresh(c) && Date.now() - c.at < 30 * 60000) { S.rda = c; return; } } catch (e) {}
   try {
-    let r = await fetch("/api/stats").catch(() => null);
-    if (!r || !r.ok) { await new Promise((ok) => setTimeout(ok, 2000)); r = await fetch("/api/stats"); } // 한 번 더 시도
+    let r = await fetch("/api/rda").catch(() => null);
+    if (!r || !r.ok) { await new Promise((ok) => setTimeout(ok, 2000)); r = await fetch("/api/rda"); } // 한 번 더 시도
     if (!r.ok) throw new Error(r.status);
     S.rda = await r.json();
-    try { localStorage.setItem(STATS_KEY, JSON.stringify(S.rda)); } catch (e) {}
-  } catch (e) { S.rda = S.rda || { error: true }; }
+    try { localStorage.setItem(RDA_KEY, JSON.stringify(S.rda)); } catch (e) {}
+  } catch (e) { S.rda = S.rda && !S.rda.error ? S.rda : { error: true }; }
 }
-function statsData() {
-  const P = S.statPeriod, weekly = P === 90, R = S.rda && S.rda.days ? S.rda : null;
-  const days = [];
-  for (let i = P - 1; i >= 0; i--) { const date = addDays(TODAY, -i), k = dKey(date), v = R && R.days[k]; days.push({ i, k, date, ok: !!v, today: i === 0, n: v ? v.n : 0, m: v ? v.m : {}, cl: dayCls(v) }); }
-  /* 기록이 없는 앞쪽 기간은 잘라 내지 않고 빈칸으로 둠 (날마다 저장되면서 채워짐). 아래 안내에 기록 시작일만 표시 */
-  const first = days.findIndex((x) => x.ok);
-  const trimFrom = P > 7 && first > 1 ? days[first].date : null, shown = days, wk = weekly;
-  let slots = shown;
-  if (wk) { slots = []; for (let w = 0; w * 7 < shown.length; w++) { const part = shown.slice(w * 7, w * 7 + 7), ok = part.filter((x) => x.ok); slots.push({ date: part[0].date, ok: ok.length > 0, partial: ok.length > 0 && ok.length < part.length, n: ok.reduce((s, x) => s + x.n, 0), cl: { neg: ok.reduce((s, x) => s + x.cl.neg, 0), dmg: ok.reduce((s, x) => s + x.cl.dmg, 0) } }); } }
-  const okDays = days.filter((x) => x.ok), have = okDays.length;
-  const total = okDays.reduce((s, x) => s + x.n, 0);
-  const done = okDays.filter((x) => !x.today); // 하루 평균은 다 끝난 날만
-  const mc = {}; okDays.forEach((x) => Object.entries(x.m).forEach(([k, n]) => { mc[k] = (mc[k] || 0) + n; }));
-  let prev = null;
-  if (R) { const pd = []; for (let i = P; i < P * 2; i++) pd.push(R.days[dKey(addDays(TODAY, -i))]); if (pd.every(Boolean)) prev = pd.reduce((s, v) => s + v.n, 0); }
-  const best = done.slice().sort((a, b) => b.n - a.n)[0];
-  const cl = { neg: 0, dmg: 0, pos: 0, neu: 0 }; okDays.forEach((x) => Object.keys(cl).forEach((c) => { cl[c] += x.cl[c]; }));
-  const negs = []; okDays.slice().reverse().forEach((x) => (R.days[x.k].list || []).forEach((a) => { const k = classify(a[0]); if (k.c === "neg") negs.push({ a, k, date: x.date }); }));
-  /* 평소보다 많았던 날: 다 끝난 날의 평균보다 1.8배 이상, 15건 넘게 많은 날 + 그날 가장 많이 다룬 소식 */
-  const avg = done.length ? done.reduce((s, x) => s + x.n, 0) / done.length : 0;
-  const spikes = wk ? [] : done.filter((x) => avg && x.n >= avg * 1.8 && x.n - avg >= 15).sort((a, b) => b.n / avg - a.n / avg).slice(0, 3)
-    .map((x) => ({ date: x.date, n: x.n, top: ((R.days[x.k].list || []).slice().sort((a, b) => b[3] - a[3])[0] || [])[0] || "" }));
-  return { P, have, weekly: wk, trimFrom, spikes, slots, total, cl, negs, avg, prev, media: Object.entries(mc).sort((a, b) => b[1] - a[1]).slice(0, 5), best };
-}
-function chartSVG(D, W) {
-  const RW = 64, L = 34, R = 6, T = 10, B = D.slots.length <= 7 && !D.weekly ? 34 : 24, ch = 136, H = T + ch + RW + B, cw = W - L - R, n = D.slots.length;
-  const max = Math.max(10, ...D.slots.map((s) => s.n)) * (D.spikes && D.spikes.length ? 1.12 : 1), step = Math.ceil(max / 3 / 5) * 5, top = step * 3;
-  const bw = cw / n, gap = Math.min(4, bw * 0.25);
-  let g = "";
-  for (let t = 0; t <= 3; t++) { const y = T + ch - (t * step / top) * ch; g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--faint)">${t * step}</text>`; }
-  let firstMissing = -1, lastMissing = -1;
-  D.slots.forEach((s, i) => {
-    const x = L + i * bw + gap / 2, w = bw - gap;
-    if (!s.ok) { if (firstMissing < 0) firstMissing = i; lastMissing = i; return; } // 기록 없는 날은 빈칸
-    const h = s.n / top * ch, y = T + ch - h;
-    g += `<rect class="bar" style="animation-delay:${i * (D.weekly ? 50 : n > 7 ? 18 : 60)}ms" x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#34A98A"${s.today ? ' fill-opacity=".55"' : ""}><title>${md(s.date)} ${s.n}건${s.today ? " (오늘, 집계 중)" : ""}</title></rect>`;
-    if (n <= 7) g += `<text x="${x + w / 2}" y="${y - 4}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--sub)">${s.n}</text>`;
-    if (!D.weekly) g += `<rect class="hit" data-sday="${dKey(s.date)}" x="${L + i * bw}" y="${T}" width="${bw}" height="${ch}" fill="transparent" tabindex="0" role="button" aria-label="${md(s.date)} 기사 ${s.n}건 보기"><title>${md(s.date)} ${s.n}건 · 눌러서 기사 보기</title></rect>`;
-    if (s.partial) g += `<text x="${x + w / 2}" y="${y - 4}" text-anchor="middle" font-size="9" fill="var(--faint)">일부</text>`;
-  });
-  if (!D.weekly && D.avg > 0 && n > 1) { // 평균 점선
-    const y = T + ch - (D.avg / top) * ch;
-    g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--sub)" stroke-width="1" stroke-dasharray="4 4" opacity=".55"/>`;
-  }
-  D.slots.forEach((s, i) => { if (D.spikes && D.spikes.some((p) => +p.date === +s.date)) { const x = L + i * bw + bw / 2, y = T + ch - (s.n / top) * ch - (n <= 7 ? 16 : 4); g += `<text x="${x}" y="${y}" text-anchor="middle" font-size="11" fill="#D6453A">▲</text>`; } });
-  if (firstMissing >= 0 && (lastMissing - firstMissing + 1) * bw >= 70) { const mx = L + ((firstMissing + lastMissing + 1) / 2) * bw; g += `<text x="${mx}" y="${T + ch - 10}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--faint)">아직 기록 없음</text>`; }
-  /* 막대 아래: 부정·현장피해를 원 크기로 (숫자 없이, 많을수록 크고 진하게). 누르면 그날 그 기사만 */
-  const yN = T + ch + 18, yD = T + ch + 48, bmax = Math.max(1, ...D.slots.map((s) => Math.max(s.cl ? s.cl.neg : 0, s.cl ? s.cl.dmg : 0)));
-  const rmax = Math.max(4, Math.min(13, bw * 0.46)), rmin = Math.min(4, rmax * 0.55);
-  g += `<line x1="${L}" x2="${W - R}" y1="${T + ch + 3}" y2="${T + ch + 3}" stroke="var(--line)" stroke-width="1"/>`;
-  g += `<text x="${L - 6}" y="${yN + 4}" text-anchor="end" font-size="10" font-weight="700" fill="#C2372D">부정</text><text x="${L - 6}" y="${yD - 2}" text-anchor="end" font-size="10" font-weight="700" fill="#C96A0A">현장</text><text x="${L - 6}" y="${yD + 10}" text-anchor="end" font-size="10" font-weight="700" fill="#C96A0A">피해</text>`;
-  D.slots.forEach((s, i) => {
-    if (!s.ok || !s.cl) return; const cx = L + i * bw + bw / 2;
-    [["neg", yN, "#D6453A"], ["dmg", yD, "#E07B12"]].forEach(([c, cy, col]) => {
-      const v = s.cl[c]; if (!v) return; const r = rmin + Math.sqrt(v / bmax) * (rmax - rmin), op = (0.42 + 0.5 * v / bmax).toFixed(2);
-      g += `<circle class="bub${D.weekly ? "" : " hitb"}" cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="${op}"${D.weekly ? "" : ` data-sday="${dKey(s.date)}" data-sfilt="${c}" tabindex="0" role="button" aria-label="${md(s.date)} ${CLS[c]} 기사 ${v}건 보기"`}><title>${md(s.date)}${D.weekly ? " 주" : ""} ${CLS[c]} ${v}건</title></circle>`;
-    });
-  });
-  const labIdx = n <= 7 ? D.slots.map((_, i) => i) : [0, Math.floor(n / 2), n - 1];
-  labIdx.forEach((i) => {
-    const s = D.slots[i], x = L + i * bw + bw / 2;
-    if (n <= 7 && !D.weekly) { // 날짜(크게) 위, 요일(작게) 아래 · 주말은 색
-      const wd = s.date.getDay(), wc = wd === 0 ? "#D6453A" : wd === 6 ? "#2457E6" : "var(--faint)";
-      g += `<text x="${x}" y="${H - 18}" text-anchor="middle" font-size="12" font-weight="800" fill="${s.today ? "var(--accent)" : "var(--ink)"}">${s.date.getDate()}</text><text x="${x}" y="${H - 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${wc}">${["일", "월", "화", "수", "목", "금", "토"][wd]}${s.today ? "·오늘" : ""}</text>`;
-    } else g += `<text x="${x}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--faint)">${D.weekly ? mdS(s.date) + "주" : mdS(s.date)}</text>`;
-  });
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${D.weekly ? "주별" : "일별"} '${STAT_WORD}' 기사 수"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--line2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--line)" stroke-width="3"/></pattern></defs>${g}</svg>`;
-}
-/* 통계를 처음 불러올 때: 이삭이가 돋보기로 기사를 살피고, 기사 카드가 바구니로 모이는 장면
-   + 살펴본 기사 수가 올라가고, 단계(모으기 → 묶기 → 나누기)가 차례로 켜짐. 움직임 줄이기 설정이면 멈춘 그림 */
-function statsLoadingHTML() {
+/* 처음 불러올 때: 이삭이가 돋보기로 기사를 살피고, 기사 카드가 바구니로 모이는 장면. 움직임 줄이기 설정이면 멈춘 그림 */
+function rdaLoadingHTML() {
   const card = (i) => `<i class="sl-c" style="--i:${i}"><b></b><s></s><s></s></i>`;
-  return `<section class="sl" role="status" aria-live="polite" aria-label="농촌진흥청 관련 기사를 수집·분석 중이에요">
+  return `<section class="sl" role="status" aria-live="polite" aria-label="농진청 주요 소식을 모으고 있어요">
     <div class="sl-stage" aria-hidden="true"><div class="sl-cards">${[0, 1, 2, 3, 4].map(card).join("")}</div>
       <div class="sl-pile"><i></i><i></i><i></i></div>${IMG.magnifier ? `<img class="sl-isak" src="${IMG.magnifier}" alt="">` : ""}</div>
-    <b class="sl-t">농촌진흥청 관련 기사를 수집·분석 중이에요</b>
-    <span class="sl-n">기사 <em></em>건 살펴보는 중</span>
-    <ol class="sl-steps"><li>기사 모으기</li><li>같은 소식 묶기</li><li>부정·긍정 나누기</li></ol>
+    <b class="sl-t">농진청 주요 소식을 모으고 있어요</b>
+    <ol class="sl-steps"><li>기사 모으기</li><li>같은 소식 묶기</li><li>많이 다룬 순으로 놓기</li></ol>
   </section>`;
 }
-/* 모바일 그래프 폭: 실제 화면 폭에 맞춤. 340으로 고정하면 폴드를 펼친 세로 화면처럼 넓은 화면에서
-   그림 전체가 2배로 확대돼 날짜·요일 글씨가 커 보였음 → 넓어지면 칸만 넓어지고 글씨 크기는 그대로 */
-function mobileChartW() {
-  const card = document.querySelector(".st-card"), w = card ? card.clientWidth - 32 : Math.min(window.innerWidth, 900) - 64;
-  return Math.round(Math.max(240, Math.min(860, w || 340)));
-}
 /* ── 농진청 기사 검색 (/api/search) ──
-   통계 화면 맨 위 검색창. 최근 3개월을 한 번에 찾아 두고 기간은 화면에서 나눔 → 기간마다 몇 건인지 바로 보임 */
+   '농진청 소식' 화면 맨 위 검색창. 최근 3개월을 한 번에 찾아 두고 기간은 화면에서 나눔 → 기간마다 몇 건인지 바로 보임 */
 S.sq = null; S.sqText = ""; S.sqAt = 0;
 /* 오늘 포함 n일 전 날의 0시 */
 const sqFrom = (n) => { const d = addDays(TODAY, 1 - n); d.setHours(0, 0, 0, 0); return +d; };
 const SQ_PER = [[1, "오늘"], [7, "최근 1주"], [30, "최근 1개월"], [90, "최근 3개월"]];
 const sqNorm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const sqTerms = (q) => q.split(/\s+/).filter((w) => sqNorm(w));
-/* 저장된 날짜별 목록에서도 제목을 찾아 보탬 (띄어쓰기가 달라 네이버가 놓친 기사). 같은 날 비슷한 제목은 빼고 */
-function sqMerge(items, q) {
-  const terms = sqTerms(q).map(sqNorm).filter((w) => w !== "농진청" && w !== "농촌진흥청"), out = items.slice();
-  if (!terms.length || !S.rda || !S.rda.days) return out;
-  const words = (t) => new Set(t.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1)), min = sqFrom(90);
-  const same = (a, b) => { if (a[2] === b[2] || sqNorm(a[0]) === sqNorm(b[0])) return true; const x = words(a[0]), y = words(b[0]); let n = 0; x.forEach((w) => { if (y.has(w)) n++; }); return n >= 3 && n / Math.min(x.size, y.size) >= 0.6; };
-  Object.values(S.rda.days).forEach((v) => (v.list || []).forEach((a) => {
-    const t = sqNorm(a[0]); if (a[4] < min || !terms.every((w) => t.includes(w))) return;
-    const day = dKey(new Date(a[4])); if (!out.some((b) => dKey(new Date(b[4])) === day && same(a, b))) out.push(a);
-  }));
-  return out.sort((a, b) => b[4] - a[4]);
-}
 async function runSearch(app, rerender) {
   const q = S.sqText.replace(/\s+/g, " ").trim().slice(0, 40);
   if (sqNorm(q).length < 2) { toast(app, "두 글자 이상 넣어 주세요"); return; }
   const cur = S.sq = { q, per: 90, loading: true, items: [] }; S.sqAt = 0; rerender();
   let j = null; try { const r = await fetch("/api/search?q=" + encodeURIComponent(q)); if (r.ok) j = await r.json(); } catch (e) {}
   if (S.sq !== cur) return; // 그사이 다른 말을 찾았거나 닫음
-  Object.assign(cur, { loading: false, error: !j, raw: (j && j.items) || [], wide: !!(j && j.wide), cut: (j && j.cut) || 0 });
+  Object.assign(cur, { loading: false, error: !j, raw: (j && j.items) || [], wide: !!(j && j.wide), cut: (j && j.cut) || 0, part: !!(j && j.part) });
   rerender();
 }
 function sqMark(t, q) {
@@ -1392,173 +1237,46 @@ function sqMark(t, q) {
   return String(t).split(new RegExp(`(${ws.join("|")})`, "gi")).map((p, i) => (i % 2 ? `<mark class="sq-hl">${esc(p)}</mark>` : esc(p))).join("");
 }
 function sqBarHTML() {
-  return `<form class="sq" role="search" data-sqform><span class="sq-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg><input id="sq-in" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="40" placeholder="농진청 관련 기사 검색" aria-label="농진청 관련 기사 검색" value="${esc(S.sqText)}">${S.sq ? `<button type="button" class="sq-x" data-sqclear aria-label="검색 지우고 통계로">×</button>` : ""}</span><button type="submit" class="sq-go">검색</button></form>`;
+  return `<form class="sq" role="search" data-sqform><span class="sq-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg><input id="sq-in" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="40" placeholder="농진청 관련 기사 검색" aria-label="농진청 관련 기사 검색" value="${esc(S.sqText)}">${S.sq ? `<button type="button" class="sq-x" data-sqclear aria-label="검색 지우기">×</button>` : ""}</span><button type="submit" class="sq-go">검색</button></form>`;
 }
 function sqHTML() {
   const s = S.sq;
   if (s.loading) return `<section class="st-card" role="status"><div class="none">‘${esc(s.q)}’ 기사를 최근 3개월에서 찾고 있어요…</div></section>`;
-  const items = sqMerge(s.raw, s.q), inP = (p) => items.filter((a) => a[4] >= sqFrom(p)), list = inP(s.per);
-  if (s.error && !items.length) return `<section class="st-card"><div class="none">검색하지 못했어요. 잠시 뒤 다시 찾아 주세요.</div></section>`;
+  const items = s.raw, inP = (p) => items.filter((a) => a[4] >= sqFrom(p)), list = inP(s.per);
+  if (s.error) return `<section class="st-card"><div class="none">검색하지 못했어요. 잠시 뒤 다시 찾아 주세요.</div></section>`;
   const day = (t) => (t >= sqFrom(1) ? "오늘" : md(new Date(t)));
   const row = (a) => {
-    const c = classify(a[0]), low = sqNorm(a[0]), inTitle = sqTerms(s.q).every((w) => low.includes(sqNorm(w)));
-    return `<a class="sd-it" data-rd="${esc(rdId(a[2]))}" href="${esc(safeUrl(a[2]))}" target="_blank" rel="noopener"><span class="sd-t">${c.c !== "neu" ? `<em class="cl-tag ${c.c}">${CLS[c.c]}</em>` : ""}${sqMark(a[0], s.q)}</span>${!inTitle && a[5] ? `<span class="sq-d">${sqMark(a[5], s.q)}</span>` : ""}<span class="sd-m">${day(a[4])} · ${esc(a[1])}${a[3] > 1 ? ` · <b>${a[3]}개 매체</b>` : ""}</span></a>`;
+    const low = sqNorm(a[0]), inTitle = sqTerms(s.q).every((w) => low.includes(sqNorm(w)));
+    return `<a class="sd-it" data-rd="${esc(rdId(a[2]))}" href="${esc(safeUrl(a[2]))}" target="_blank" rel="noopener"><span class="sd-t">${sqMark(a[0], s.q)}</span>${!inTitle && a[5] ? `<span class="sq-d">${sqMark(a[5], s.q)}</span>` : ""}<span class="sd-m">${day(a[4])} · ${esc(a[1])}${a[3] > 1 ? ` · <b>${a[3]}개 매체</b>` : ""}</span></a>`;
   };
   const none = items.length ? `${s.per === 1 ? "오늘은 아직" : SQ_PER.find((x) => x[0] === s.per)[1] + "에는"} 없어요. 가장 최근 기사는 ${day(items[0][4])}에 나왔어요.` : "최근 3개월 안에 찾은 기사가 없어요.<br>단어를 줄이거나 띄어쓰기를 바꿔 다시 찾아 보세요.";
   return `<section class="st-card"><h3>‘${esc(s.q)}’ 검색 결과 <small>같은 날 같은 소식은 묶어서 셈</small></h3>
     <div class="cl-tabs">${SQ_PER.map(([p, nm]) => `<button type="button" data-sqper="${p}" aria-pressed="${s.per === p}">${nm} <b>${inP(p).length}</b></button>`).join("")}</div>
-    ${s.wide ? `<div class="st-warn">농진청 이름이 함께 나온 기사는 없어서, 검색어만으로 찾은 기사예요.</div>` : ""}${s.error ? `<div class="st-warn">연결이 안 돼서 저장된 목록에서만 찾았어요.</div>` : ""}
+    ${s.wide ? `<div class="st-warn">농진청 이름이 함께 나온 기사는 없어서, 검색어만으로 찾은 기사예요.</div>` : ""}
     <div class="sd-list">${list.map(row).join("") || `<div class="none">${none}</div>`}</div>
-    ${s.cut ? `<div class="st-note small">기사가 많아 ${md(new Date(s.cut))} 이전은 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : ""}</section>
-    <button type="button" class="sq-back" data-sqclear>검색 닫고 통계 보기</button>`;
+    ${s.cut ? `<div class="st-note small">기사가 많아 ${md(new Date(s.cut))} 이전은 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : s.part ? `<div class="st-note small">기사가 많아 일부만 나와요. 단어를 더 넣으면 정확해져요.</div>` : ""}</section>
+    <button type="button" class="sq-back" data-sqclear>검색 닫고 주요 소식 보기</button>`;
 }
-function statsHTML(wide) {
-  if (S.sq) return `<div class="st${wide ? " st-wide" : ""}">${sqBarHTML()}${sqHTML()}</div>`;
-  const per = [[7, "최근 1주"], [30, "최근 1개월"], [90, "최근 3개월"]];
-  const tabs = sqBarHTML() + `<div class="st-per" role="tablist">${per.map(([p, nm]) => `<button type="button" role="tab" data-period="${p}" aria-selected="${S.statPeriod === p}">${nm}</button>`).join("")}</div>`;
-  const head = `<section class="st-info"><b>'${STAT_WORD}'이 들어간 기사 통계</b><p>내 분야 검색어와 상관없이, 기사 제목이나 내용에 '${STAT_WORD}'이 들어간 기사만 세요. 모든 사람이 같은 숫자를 봐요.</p></section>`;
-  if (!S.rda) return `<div class="st${wide ? " st-wide" : ""}">${tabs}${head}${statsLoadingHTML()}</div>`;
-  if (S.rda.error) return `<div class="st${wide ? " st-wide" : ""}">${tabs}${head}<div class="st-warn">통계를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div></div>`;
-  const D = statsData(), from = fromKey(S.rda.from);
-  const chg = D.prev ? Math.round((D.total - D.prev) / D.prev * 100) : null;
-  const partialNote = D.have < D.P ? `<div class="st-warn">${md(from)}부터 기사 수가 모여 있어요 (${D.P}일 중 ${D.have}일). 빗금 칸은 아직 모이지 않은 날이고, 앞으로 매일 채워져요.</div>` : "";
-  /* 많이 보도된 소식: 오늘 것을 먼저, 5개가 안 되면 어제 여러 매체가 다룬 소식으로 채움 (오전엔 오늘 소식이 적어서) */
-  const issues = (S.rda.issues || []).map(([t, n, link]) => [t, n, link, "오늘"]);
-  if (issues.length < 5) {
-    const yv = S.rda.days && S.rda.days[dKey(addDays(TODAY, -1))], seen = new Set(issues.map((x) => x[0]));
-    ((yv && yv.list) || []).filter((a) => a[3] > 1 && !seen.has(a[0])).sort((a, b) => b[3] - a[3]).slice(0, 5 - issues.length).forEach((a) => issues.push([a[0], a[3], a[2], "어제"]));
-  }
-  return `<div class="st${wide ? " st-wide" : ""}">
-    ${tabs}${head}${partialNote}
-    <div class="st-tiles">
-      <div><small>기사 수</small><b>${D.total.toLocaleString()}<span>건</span></b></div>
-      <div><small>하루 평균</small><b>${D.avg.toFixed(1)}<span>건</span></b>${D.best ? `<em>가장 많은 날 ${md(D.best.date)} ${D.best.n}건</em>` : ""}</div>
-      <div><small>이전 기간 대비</small>${chg === null ? `<b class="na">비교 전</b><em>이전 ${D.P}일 데이터가 아직 없어요</em>` : `<b class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg}<span>%</span></b>`}</div>
-    </div>
-    ${clsHTML(D)}
-    <section class="st-card"><h3>${D.weekly ? "주별" : "일별"} 기사 수 <small>${D.weekly ? "오늘은 집계 중이라 연하게 표시" : "막대나 원을 누르면 그날 기사를 볼 수 있어요"}</small></h3>${cmpHTML()}${chartSVG(D, wide ? 1120 : mobileChartW())}<div class="cl-lg"><span><i class="neg"></i>부정(기관 평판)</span><span><i class="dmg"></i>현장피해(재해·병해)</span><span class="f">원이 클수록 많아요</span>${!D.weekly && D.avg ? `<span class="f">점선은 하루 평균 ${Math.round(D.avg)}건</span>` : ""}</div>${spikeHTML(D)}${D.trimFrom ? `<div class="st-note small">${md(D.trimFrom)}부터 모은 기록이에요 · 날마다 쌓이면 ${D.P === 90 ? "3개월" : "1개월"} 추이가 채워져요</div>` : ""}</section>
-    <div class="st-cols">
-    <section class="st-card"><h3>많이 다룬 매체 <small>이 기간 상위 5</small></h3>${D.media.length ? D.media.map(([m, n], i) => `<div class="st-bar"><span>${i + 1}. ${esc(m)}</span><i><em style="width:${n / D.media[0][1] * 100}%;background:#34A98A"></em></i><b>${n}</b></div>`).join("") : `<div class="st-note small">아직 기사가 없어요</div>`}</section>
-    <section class="st-card"><h3>많이 보도된 소식 <small>오늘 · 어제, 여러 매체가 함께 다룬 기사</small></h3>${issues.length ? issues.map(([t, n, link, when], i) => `<a class="st-rank" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><em>${i + 1}</em><span>${when === "어제" ? `<i class="st-day">어제</i>` : ""}${esc(t)}</span><b>${n}개 매체</b></a>`).join("") : `<div class="st-note small">여러 매체가 함께 다룬 소식이 아직 없어요</div>`}</section>
-    </div>
-    <div class="st-note small">네이버 뉴스 검색 기준 · 30분마다 갱신 · 같은 소식을 여러 매체가 쓰면 각각 셉니다.</div>
-  </div>`;
+function rdaHTML(wide) {
+  const box = (inner) => `<div class="st${wide ? " st-wide" : ""}">${sqBarHTML()}${inner}</div>`;
+  if (S.sq) return box(sqHTML());
+  if (!S.rda) return box(rdaLoadingHTML());
+  if (S.rda.error) return box(`<div class="st-warn">농진청 소식을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div>`);
+  const row = ([t, src, link, n, at, sum], i) => `<a class="st-rank" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><em>${i + 1}</em><span><strong>${esc(t)}</strong>${sum ? `<span class="rd-d">${esc(sum)}</span>` : ""}<span class="rd-m">${esc(src)} · ${ago(at)}</span></span>${n > 1 ? `<b>${n}개 매체</b>` : ""}</a>`;
+  const card = (h, sub, list, none) => `<section class="st-card"><h3>${h} <small>${sub}</small></h3>${list.length ? list.map(row).join("") : `<div class="none">${none}</div>`}</section>`;
+  const { today = [], around = [], yesterday = [] } = S.rda;
+  return box(`<div class="rd-cols">${card("오늘의 농진청 주요 소식", "많이 다룬 순", today, "오늘 나온 농진청 소식이 아직 없어요.")}
+    ${yesterday.length || around.length ? `<div class="rd-side">${yesterday.length ? card("어제 주요 소식", md(addDays(TODAY, -1)), yesterday, "") : ""}
+    ${around.length ? card("농진청이 언급된 다른 소식", "오늘 여러 매체가 다룬 기사", around, "") : ""}</div>` : ""}</div>
+    <div class="st-note small">네이버 뉴스 검색에서 '농촌진흥청'·'농진청'이 나온 기사를 찾아 같은 소식끼리 묶었어요 · 30분마다 갱신</div>`);
 }
-/* 평소보다 많았던 날 (그래프의 ▲) — 그날 가장 많이 다룬 소식과 함께, 누르면 그날 기사 */
-function spikeHTML(D) {
-  if (!D.spikes || !D.spikes.length) return "";
-  const WD = ["일", "월", "화", "수", "목", "금", "토"];
-  return `<div class="st-spk"><b>▲ 평소보다 많았던 날</b>${D.spikes.map((p) => `<button type="button" data-sday="${dKey(p.date)}"><span class="d">${md(p.date)}(${WD[p.date.getDay()]}) · ${p.n}건 <em>평균의 ${(p.n / D.avg).toFixed(1)}배</em></span><span class="t">${esc(p.top)}</span></button>`).join("")}</div>`;
-}
-/* 오늘은 집계 중: 어제 같은 시각까지와 비교 */
-function cmpHTML() {
-  const c = S.rda && S.rda.cmp; if (!c) return "";
-  const [t, y] = c, d = t - y;
-  return `<span class="st-cmp">오늘 지금까지 <b>${t}건</b> · 어제 이 시각 ${y}건 <em class="${d > 0 ? "up" : d < 0 ? "dn" : ""}">${d > 0 ? "▲" : d < 0 ? "▼" : "−"}${Math.abs(d) || ""}</em></span>`;
-}
-/* 부정·현장피해·긍정 요약 + 확인이 필요한 기사 */
-function clsHTML(D) {
-  const top = D.negs.slice().sort((a, b) => b.date - a.date || (b.a[3] || 0) - (a.a[3] || 0)).slice(0, 3);
-  const item = ({ a, k, date }) => `<a class="cl-al" data-rd="${esc(rdId(a[2]))}" href="${esc(safeUrl(a[2]))}" target="_blank" rel="noopener"><span class="t">${markTitle(a[0], k)}</span><span class="m">${esc(a[1])} · ${md(date)}${a[3] > 1 ? ` · ${a[3]}개 매체` : ""}</span></a>`;
-  return `<div class="cl-kpis"><div class="neg"><small>부정</small><b>${D.cl.neg}</b></div><div class="dmg"><small>현장피해</small><b>${D.cl.dmg}</b></div><div class="pos"><small>긍정</small><b>${D.cl.pos}</b></div></div>
-    <section class="st-card cl-alert"><h3><i></i>확인이 필요한 기사 <small>이 기간 부정 ${D.cl.neg}건 · 같은 소식은 묶어서 셈</small></h3>
-    ${top.length ? top.map(item).join("") + (D.negs.length > 3 ? `<button type="button" class="cl-more" data-negall>부정 기사 ${D.negs.length}건 모두 보기 ›</button>` : "") : `<div class="st-note small">이 기간에는 부정으로 나뉜 기사가 없어요.</div>`}</section>`;
-}
-/* 기사 줄: 분류 점·꼬리표·걸린 단어 + 관리자는 분류 고치기 */
-function clsItem(a, at) {
-  const [t, src, link, media] = a, k = classify(t);
-  const fix = isAdmin() ? `<select class="cl-fix" data-fix="${esc(t)}" aria-label="분류 고치기">${Object.entries(CLS).map(([c, nm]) => `<option value="${c}"${c === k.c ? " selected" : ""}>${nm}</option>`).join("")}</select>` : "";
-  return `<div class="cl-row"><i class="cl-dot ${k.c}"></i><a class="sd-it" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><span class="sd-t">${k.c !== "neu" ? `<em class="cl-tag ${k.c}">${CLS[k.c]}</em>` : ""}${markTitle(t, k)}</span><span class="sd-m">${esc(src)}${media > 1 ? ` · <b>${media}개 매체</b>` : ""}${at}${k.fixed ? " · 직접 고친 분류" : ""}</span></a>${fix}</div>`;
-}
-function statNegSheet() {
-  const D = statsData();
-  return `<div class="grab"></div><div class="sh-head"><h2>부정 기사 ${D.negs.length}건</h2><button type="button" class="x" data-close>닫기</button></div>
-    <p class="tm-p">최근 ${D.P}일 · 최근 날짜부터</p><div class="sd-list">${D.negs.map(({ a, date }) => clsItem(a, ` · ${md(date)}`)).join("") || `<div class="st-note">부정 기사가 없어요.</div>`}</div>`;
-}
-function statDaySheet(k) {
-  const v = S.rda && S.rda.days && S.rda.days[k]; const d = fromKey(k);
-  const head = `<div class="grab"></div><div class="sh-head"><h2>${md(d)} '${STAT_WORD}' 기사</h2><button type="button" class="x" data-close>닫기</button></div>`;
-  if (!v) return head + `<div class="st-note">이날 기사 목록이 없어요.</div>`;
-  const all = v.list || [], f = S.sdFilt || "all", cl = dayCls(v);
-  const list = f === "all" ? all : all.filter((a) => classify(a[0]).c === f);
-  const tabs = `<div class="cl-tabs">${[["all", "전체", all.length], ["neg", "부정", cl.neg], ["dmg", "현장피해", cl.dmg], ["pos", "긍정", cl.pos], ["neu", "중립", cl.neu]].map(([c, nm, n]) => `<button type="button" class="${c}" data-sfilt2="${c}" aria-pressed="${f === c}">${nm} <b>${n}</b></button>`).join("")}</div>`;
-  return head + tabs + `<p class="tm-p">모두 <b>${v.n}건</b>${k === dKey(new Date()) ? " (오늘, 집계 중)" : ""} · 같은 소식은 묶어서 여러 매체가 다룬 순으로 보여 줘요${list.length >= 80 ? " (상위 80개 소식)" : ""}.</p>
-    <div class="sd-list">${list.map((a) => clsItem(a, ` · ${new Date(a[4]).getHours()}시`)).join("") || `<div class="st-note">${all.length ? "이 분류에 해당하는 기사가 없어요." : "목록을 불러오지 못했어요. 새로고침 후 다시 열어 주세요."}</div>`}</div>`;
-}
-/* 통계 단어 규칙 (설정) — 누구나 볼 수 있고, 관리자만 고침 */
-function rulesSheet() {
-  const adm = isAdmin(), R = adm ? (S.rdraft = S.rdraft || JSON.parse(JSON.stringify(RULES))) : RULES;
-  const D = S.rda && S.rda.days ? S.rda : null; const pv = { neg: 0, dmg: 0, pos: 0 }, cur = { neg: 0, dmg: 0, pos: 0 };
-  if (D) for (let i = 0; i < 7; i++) { const v = D.days[dKey(addDays(TODAY, -i))]; if (!v) continue; const a = dayCls(v, R), b = dayCls(v); ["neg", "dmg", "pos"].forEach((c) => { pv[c] += a[c]; cur[c] += b[c]; }); }
-  const diff = (c) => (adm && pv[c] !== cur[c] ? ` <em>(${pv[c] > cur[c] ? "+" : ""}${pv[c] - cur[c]})</em>` : "");
-  const nfix = Object.keys(R.fix || {}).length;
-  return `<div class="grab"></div><div class="sh-head"><h2>통계 단어 규칙</h2><button type="button" class="x" data-close>닫기</button></div>
-    ${adm ? `<div class="rl-lock on">관리자 모드 · 저장하면 모든 사람의 통계에 같이 적용돼요 <button type="button" data-rlogout>나가기</button></div>`
-      : `<div class="rl-lock">기사 제목에 든 단어로 부정·현장피해·긍정을 나눠요. 고치기는 관리자만 할 수 있어요.<div class="rl-in"><input class="fld" type="password" id="rl-key" placeholder="관리자 비밀번호" autocomplete="current-password"><button type="button" class="addbtn" data-rlogin>들어가기</button></div></div>`}
-    ${RULE_GROUPS.map(([g, nm, help]) => `<section class="rl-g ${g}"><h3>${nm}<small>${R[g].length}개</small></h3><p>${help}</p><div class="rl-chips">${R[g].map((w) => `<span>${esc(w)}${adm ? `<button type="button" data-rdel="${g}" data-w="${esc(w)}" aria-label="${esc(w)} 빼기">×</button>` : ""}</span>`).join("")}</div>
-      ${adm ? `<div class="rl-add"><input class="fld" data-raddin="${g}" placeholder="${nm}에 단어 추가 (쉼표로 여러 개)" maxlength="60"><button type="button" class="addbtn" data-radd="${g}">추가</button></div>` : ""}</section>`).join("")}
-    ${nfix ? `<p class="tm-p">기사별로 직접 고친 분류 ${nfix}건 ${adm ? `<button type="button" class="cl-more" data-rfixclear>모두 지우기</button>` : ""}</p>` : ""}
-    <div class="rl-prev"><b>${adm ? "이 규칙으로 지난 7일을 나누면" : "지난 7일 결과"}</b><div><span class="neg">부정 ${pv.neg}${diff("neg")}</span><span class="dmg">현장피해 ${pv.dmg}${diff("dmg")}</span><span class="pos">긍정 ${pv.pos}${diff("pos")}</span></div>${RULES_AT ? `<small>마지막 저장 ${md(new Date(RULES_AT))}</small>` : "<small>기본 규칙 사용 중</small>"}</div>
-    ${adm ? `<button type="button" class="addbtn rl-save" data-rsave>저장하고 모두에게 적용</button>
-      <p class="tm-p">매일 0시 30분 통계 자동 저장 · <button type="button" class="cl-more" data-scheck>지금 저장해 보기</button></p>` : ""}`;
-}
-function bindStats(app, rerender) {
+function bindRda(app, rerender) {
   app.addEventListener("input", (e) => { if (e.target.id === "sq-in") { S.sqText = e.target.value; S.sqAt = Date.now(); } });
   app.addEventListener("submit", (e) => { if (!e.target.closest("[data-sqform]")) return; e.preventDefault(); S.sqText = $("#sq-in", app).value; runSearch(app, rerender); });
-  // 폴드 펼치기·접기, 가로·세로 돌리기로 폭이 바뀌면 그래프를 새 폭으로 다시 그림
-  let lastW = 0, rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => {
-    if (!document.querySelector(".st-card svg") || document.querySelector(".st.st-wide")) return;
-    const w = mobileChartW(); if (lastW && Math.abs(w - lastW) < 24) return; lastW = w; rerender(); }, 200); });
-  const openDay = (el) => { S.sdFilt = el.dataset.sfilt || "all"; S.sheet = { kind: "statDay", arg: el.dataset.sday }; renderSheet(app); };
-  const adminFetch = (method, body) => { let key = ""; try { key = sessionStorage.getItem("db-admin") || ""; } catch (e) {} return fetch("/api/rules", { method, headers: { "Content-Type": "application/json", "X-Admin-Key": key }, body: body ? JSON.stringify(body) : undefined }); };
-  const addWords = (g) => { const inp = $(`[data-raddin="${g}"]`, app); if (!inp) return; const ws = inp.value.split(",").map((w) => w.replace(/\s+/g, " ").trim()).filter((w) => w && w.length <= 30);
-    if (!ws.length) return; const arr = S.rdraft[g]; ws.forEach((w) => { if (!arr.includes(w)) arr.push(w); }); renderSheet(app); toast(app, `${ws.join(", ")} 추가 · 저장해야 적용돼요`); };
-  app.addEventListener("keydown", (e) => { const i = e.target.closest && e.target.closest("[data-raddin]"); if (i && e.key === "Enter" && !e.isComposing) { e.preventDefault(); addWords(i.dataset.raddin); } const k = e.target.id === "rl-key"; if (k && e.key === "Enter") { e.preventDefault(); $("[data-rlogin]", app)?.click(); } });
-  app.addEventListener("change", async (e) => {
-    const sel = e.target.closest && e.target.closest("select[data-fix]"); if (!sel || !isAdmin()) return;
-    const R = JSON.parse(JSON.stringify(RULES)); R.fix = R.fix || {}; const t = sel.dataset.fix;
-    let auto; { const tmp = { ...R, fix: {} }; auto = classify(t, tmp).c; }
-    if (sel.value === auto) delete R.fix[t]; else R.fix[t] = sel.value;
-    const r = await adminFetch("PUT", { rules: R, base: RULES_AT });
-    if (r.ok) { RULES = normRules(R); RULES_AT = (await r.json()).updated_at; try { localStorage.setItem(RULES_KEY, JSON.stringify({ rules: R, at: RULES_AT })); } catch (x) {} toast(app, `‘${CLS[sel.value]}’(으)로 고쳤어요 · 모두에게 적용`); renderSheet(app); rerender(); }
-    else toast(app, r.status === 413 ? "고친 분류가 너무 많아요 · 규칙 화면에서 정리해 주세요" : r.status === 409 ? "다른 관리자가 방금 규칙을 바꿨어요 · 새로고침 후 다시 해 주세요" : r.status === 401 ? "관리자 비밀번호가 바뀌었어요 · 다시 들어가 주세요" : "저장하지 못했어요");
-  });
-  app.addEventListener("click", (e) => { const h = e.target.closest("[data-sday]"); if (h && app.contains(h)) openDay(h); });
-  app.addEventListener("keydown", (e) => { const h = e.target.closest && e.target.closest("[data-sday]"); if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDay(h); } });
-  app.addEventListener("click", async (e) => {
+  app.addEventListener("click", (e) => {
     const t = e.target.closest("button"); if (!t || !app.contains(t)) return;
     if (t.dataset.sqper && S.sq) { S.sq.per = +t.dataset.sqper; rerender(); return; }
-    if (t.dataset.sqclear !== undefined) { S.sq = null; S.sqText = ""; S.sqAt = 0; rerender(); return; }
-    if (t.dataset.period) { S.statPeriod = +t.dataset.period; rerender(); return; }
-    if (t.dataset.sfilt2) { S.sdFilt = t.dataset.sfilt2; renderSheet(app); return; }
-    if (t.dataset.negall !== undefined) { S.sheet = { kind: "statNeg" }; renderSheet(app); return; }
-    if (t.dataset.rules !== undefined) { S.rdraft = null; S.sheet = { kind: "rules" }; renderSheet(app); fetchRules().then(() => { if (S.sheet && S.sheet.kind === "rules" && !isAdmin()) renderSheet(app); }); return; }
-    if (t.dataset.rlogin !== undefined) {
-      const v = ($("#rl-key", app) || {}).value || ""; if (!v) return;
-      try { sessionStorage.setItem("db-admin", v); } catch (x) {}
-      const r = await adminFetch("POST").catch(() => null);
-      if (r && r.ok) { await fetchRules(); S.rdraft = null; toast(app, "관리자 모드예요"); renderSheet(app); rerender(); }
-      else { try { sessionStorage.removeItem("db-admin"); } catch (x) {} toast(app, r && r.status === 503 ? "관리자 비밀번호가 아직 설정되지 않았어요 (Vercel STATS_ADMIN_KEY)" : "비밀번호가 맞지 않아요"); }
-      return;
-    }
-    if (t.dataset.scheck !== undefined) {
-      let key = ""; try { key = sessionStorage.getItem("db-admin") || ""; } catch (x) {}
-      t.disabled = true; toast(app, "저장하는 중… (10초쯤 걸려요)", 20000);
-      const r = await fetch("/api/stats-save", { method: "POST", headers: { "X-Admin-Key": key } }).catch(() => null); t.disabled = false;
-      const j = r ? await r.json().catch(() => ({})) : {};
-      if (r && r.ok) toast(app, `저장 성공 · 이번에 ${j.saved.length}일 · 지금까지 ${j.stored}일 보관 중${j.cron ? "" : " · CRON_SECRET이 없어 자동 저장은 안 돼요"}`, 7000);
-      else toast(app, !r ? "연결하지 못했어요" : r.status === 401 ? "비밀번호가 맞지 않아요 · 다시 들어가 주세요" : r.status === 503 ? "Supabase·네이버 설정이 없어요" : j.where === "supabase" ? "Supabase에 저장하지 못했어요 · stat_days 표를 확인해 주세요" : "네이버에서 기사를 받지 못했어요", 7000);
-      return;
-    }
-    if (t.dataset.rlogout !== undefined) { try { sessionStorage.removeItem("db-admin"); } catch (x) {} S.rdraft = null; renderSheet(app); rerender(); return; }
-    if (t.dataset.rdel && S.rdraft) { const g = t.dataset.rdel; S.rdraft[g] = S.rdraft[g].filter((w) => w !== t.dataset.w); renderSheet(app); return; }
-    if (t.dataset.radd && S.rdraft) { addWords(t.dataset.radd); return; }
-    if (t.dataset.rfixclear !== undefined && S.rdraft) { S.rdraft.fix = {}; renderSheet(app); return; }
-    if (t.dataset.rsave !== undefined && S.rdraft) {
-      t.disabled = true; const r = await adminFetch("PUT", { rules: S.rdraft, base: RULES_AT }).catch(() => null); t.disabled = false;
-      if (r && r.ok) { RULES = normRules(S.rdraft); RULES_AT = (await r.json()).updated_at; try { localStorage.setItem(RULES_KEY, JSON.stringify({ rules: S.rdraft, at: RULES_AT })); } catch (x) {} S.rdraft = null; toast(app, "저장했어요 · 모든 사람의 통계에 적용돼요"); renderSheet(app); rerender(); }
-      else toast(app, r && r.status === 413 ? "단어가 너무 많거나 길어요 (한 묶음 400개 · 한 단어 30자까지)" : r && r.status === 409 ? "다른 관리자가 방금 저장했어요 · 닫았다 다시 열어 주세요" : r && r.status === 401 ? "비밀번호가 맞지 않아요 · 다시 들어가 주세요" : "저장하지 못했어요");
-    }
+    if (t.dataset.sqclear !== undefined) { S.sq = null; S.sqText = ""; S.sqAt = 0; rerender(); }
   });
 }
 
@@ -1677,8 +1395,7 @@ const TOUR = [
   { tab: "today", img: "wave", t: "반가워요! DAILY BRIEFING이에요", d: "매일 내 분야 뉴스를 한곳에 모아 보여 드려요.<br>화면마다 무엇을 하는지 짧게 알려 드릴게요." },
   { tab: "today", img: "megaphone", t: "오늘", d: "여러 매체가 함께 다룬 소식을 먼저 골라 <b>오늘 꼭 볼 기사 5개</b>로 보여 줘요. 오른쪽 위 새로고침으로 최신 기사를 다시 불러와요." },
   { tab: "topics", img: "magnifier", t: "분야별", d: "분야마다 <b>검색어</b>로 기사를 모아요. 검색어가 하나라도 들어간 기사가 모이고, <b>빼는 말</b>이 들어간 기사는 빠져요." },
-  { tab: "stats", img: "report", t: "농촌진흥청 기사 통계", d: "<b>농진청 통계</b> 화면에서 '농촌진흥청'이 들어간 기사를 날마다 세어 보여 줘요. 맨 위 <b>검색창</b>으로 최근 3개월 기사도 찾을 수 있어요. 최근 1주·1개월·3개월 추이와 많이 다룬 매체를 볼 수 있고, 막대를 누르면 그날 기사가 나와요. 모든 직원이 같은 숫자를 봐요." },
-  { tab: "stats", img: "s_detective", t: "긍정·부정 기사 모니터링", d: "기사 제목의 단어로 <b>부정</b>(기관 평판)·<b>현장피해</b>(재해·병해)·<b>긍정</b>을 나눠요. 부정 기사는 <b>확인이 필요한 기사</b>에 따로 모이고, 그래프 아래 원이 클수록 그날 많았다는 뜻이에요. 나누는 규칙은 매달 점검해 다듬어요." },
+  { tab: "rda", img: "report", t: "농진청 소식", d: "<b>오늘의 농진청 주요 소식</b>을 여러 매체가 많이 다룬 순으로 보여 줘요. 맨 위 <b>검색창</b>으로 최근 3개월 농진청 기사도 찾을 수 있어요." },
   { tab: "scrap", img: "basket", t: "스크랩함", d: "기사 옆 <b>별표</b>를 누르면 여기에 모여요. 다음 날에도 그대로 남아 있어요." },
   { tab: "dex", img: "sprout", t: "도감", d: "하루에 기사 <b>3개</b>를 읽으면 출석이에요. 출석 5일마다 이삭이나 새싹이 친구가 찾아오고, 특별한 기록을 세우면 황금 알이 나와요." },
   { tab: "topics", img: "think", t: "내 분야 검색어 정하기", setup: true, d: "검색어를 지우거나 더해 보세요. 나중에 분야별 화면의 <b>수정</b>이나 설정에서 언제든 바꿀 수 있어요." },
@@ -1725,6 +1442,34 @@ function startTour(app, goTab, rerender) {
   });
   el.addEventListener("submit", (e) => { const f = e.target.closest("[data-twf]"); if (!f) return; e.preventDefault(); e.stopPropagation(); addWord($("input", f)); });
   draw();
+}
+
+/* ── 통계 종료 안내: 2027년 1월 14일까지 앱을 열 때마다 한 번 ──
+   '다시 보지 않기'를 누르면 그 브라우저에서는 더 뜨지 않음. 기간이 지나면 저절로 안 뜸 */
+const NOTICE_KEY = "daily-briefing-notice-stats", NOTICE_END = Date.parse("2027-01-15T00:00:00+09:00");
+function noticeDue() {
+  if (Date.now() >= NOTICE_END) return false;
+  try { return localStorage.getItem(NOTICE_KEY) !== "done" && !sessionStorage.getItem(NOTICE_KEY); } catch (e) { return false; }
+}
+function showNotice(app, onDone) {
+  if (!noticeDue()) { if (onDone) onDone(); return; }
+  try { sessionStorage.setItem(NOTICE_KEY, "1"); } catch (e) {}
+  const el = document.createElement("div"); el.className = "tour notice";
+  el.innerHTML = `<div class="tr-dim" data-ntok></div><section class="tr-card" role="dialog" aria-modal="true" aria-labelledby="nt-h">
+    <div class="tr-top">${IMG.megaphone ? `<img src="${IMG.megaphone}" alt="">` : ""}<h2 id="nt-h">농진청 기사 통계 기능을 닫아요</h2></div>
+    <p>네이버 뉴스 검색 API 정책이 바뀌어 기사를 모두 모아 정확히 셀 수 없게 됐어요. 그래서 <b>기사 수 그래프</b>와 <b>긍정·부정 분류</b>를 닫습니다.</p>
+    <div class="nt-box"><b>계속 쓸 수 있어요</b><span>오늘의 농진청 주요 소식 · 농진청 기사 검색</span><span>분야별 뉴스 · 스크랩 · 도감</span></div>
+    <p>그동안 통계를 이용해 주셔서 고맙습니다.</p>
+    <div class="tr-btns"><button type="button" class="tr-prev" data-ntnever>다시 보지 않기</button><button type="button" class="tr-next" data-ntok>확인</button></div></section>`;
+  const close = () => { document.removeEventListener("keydown", key); el.remove(); if (onDone) onDone(); };
+  const key = (e) => { if (e.key === "Escape") close(); };
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ntok],[data-ntnever]"); if (!b) return;
+    if (b.dataset.ntnever !== undefined) try { localStorage.setItem(NOTICE_KEY, "done"); } catch (x) {}
+    close();
+  });
+  document.addEventListener("keydown", key);
+  app.append(el); $(".tr-next", el).focus({ preventScroll: true });
 }
 
 /* ── 홈 화면에 추가 안내 (모바일) ──

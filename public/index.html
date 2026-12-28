@@ -158,8 +158,8 @@ function todayView() {
     <button type="button" class="addbtn" data-tab="topics">분야 모두 보기</button></div>`;
 }
 function topicsView() {
-  const seg = `<div class="pills" role="tablist" style="padding-bottom:4px"><button type="button" data-tmv="news" aria-pressed="${topicMode === "news"}">기사</button><button type="button" data-tmv="stats" aria-pressed="${topicMode === "stats"}">농진청 통계</button></div>`;
-  if (topicMode === "stats") return header("분야별", `<button type="button" class="hb" data-refresh aria-label="새로고침">${ICON.refresh}</button>`) + `<div class="scroll">${seg}${statsHTML(false)}</div>`;
+  const seg = `<div class="pills" role="tablist" style="padding-bottom:4px"><button type="button" data-tmv="news" aria-pressed="${topicMode === "news"}">기사</button><button type="button" data-tmv="rda" aria-pressed="${topicMode === "rda"}">농진청 소식</button></div>`;
+  if (topicMode === "rda") return header("분야별", `<button type="button" class="hb" data-refresh aria-label="새로고침">${ICON.refresh}</button>`) + `<div class="scroll">${seg}${rdaHTML(false)}</div>`;
   return header("분야별", `<button type="button" class="hd-link" data-addopen>+ 분야 추가</button><button type="button" class="hb" data-refresh aria-label="새로고침">${ICON.refresh}</button>`) + `<div class="scroll">${seg}
     <div class="tabs" role="list">${S.cats.map((c) => `<button type="button" role="listitem" data-jump="${c.id}" style="${cvars(c)}"><i></i>${esc(c.name)}</button>`).join("")}</div>
     ${S.cats.map((c) => `<div id="sec-${c.id}">${secHTML(c, 5, true)}</div>`).join("")}
@@ -198,7 +198,6 @@ function settingsView() {
     <section class="box" style="flex-direction:row;align-items:center"><div style="flex:1"><h3>PC·휴대폰 동기화 <button type="button" class="qhelp" data-synchelp aria-label="동기화 사용 방법">?</button></h3><div style="font-size:12px;color:var(--faint);margin-top:4px">${esc(syncLine())}</div></div><button type="button" class="lnk" data-sync>관리 ›</button></section>
     ${isStandalone() ? "" : `<button type="button" class="addbtn" data-a2hs>홈 화면에 추가하기</button>`}
     <button type="button" class="addbtn" data-tour>사용 안내 다시 보기</button>
-    <button type="button" class="addbtn" data-rules>통계 단어 규칙 (부정·긍정 나누기)</button>
     ${CREDIT}</div>`;
 }
 function render() {
@@ -215,7 +214,7 @@ function go(t) { const changed = t !== tab; tab = t; if (changed) FX.enter = "#s
 loadPrefs(); loadDex();
 bindCommon(app, render);
 bindSync(app, render);
-bindStats(app, render);
+bindRda(app, render);
 bindCat(app, render);
 bindTeams(app, render, (id) => { scrapTab = id; tab = "scrap"; });
 app.addEventListener("click", (e) => {
@@ -238,9 +237,9 @@ app.addEventListener("click", (e) => {
   if (b.dataset.tour !== undefined) { tour(); return; }
   if (b.dataset.a2hs !== undefined) { showA2HS(app); return; }
 });
-function tour() { startTour(app, (t) => { const tm = t === "stats" ? "stats" : "news"; if (t === "stats") t = "topics"; /* 휴대폰은 통계가 분야별 안에 있음 */ if (t !== tab || (t === "topics" && topicMode !== tm)) { tab = t; if (t === "topics") topicMode = tm; render(); const sc = $("#screen .scroll"); if (sc) sc.scrollTop = 0; } }, render); }
+function tour() { startTour(app, (t) => { const tm = t === "rda" ? "rda" : "news"; if (t === "rda") t = "topics"; /* 휴대폰은 농진청 소식이 분야별 안에 있음 */ if (t !== tab || (t === "topics" && topicMode !== tm)) { tab = t; if (t === "topics") topicMode = tm; render(); const sc = $("#screen .scroll"); if (sc) sc.scrollTop = 0; } }, render); }
 bootNews(render);
-S.afterTour = () => { if (a2hsDue()) showA2HS(app); };
+S.afterTour = () => showNotice(app, () => { if (a2hsDue()) showA2HS(app); }); // 통계 종료 안내 → 홈 화면 추가 안내 차례로
 const firstTour = () => { if (!tourSeen()) tour(); else setTimeout(S.afterTour, 800); };
 if (!sessionStorage.getItem("db-intro")) { sessionStorage.setItem("db-intro", "1"); playIntro(app, firstTour); } else firstTour();
 </script>

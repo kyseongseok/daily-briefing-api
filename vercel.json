@@ -1,7 +1,4 @@
 {
   "outputDirectory": "public",
-  "cleanUrls": true,
-  "crons": [
-    { "path": "/api/stats-save", "schedule": "30 15 * * *" }
-  ]
+  "cleanUrls": true
 }

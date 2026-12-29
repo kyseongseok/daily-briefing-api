@@ -1186,7 +1186,7 @@ function bindSync(app, rerender) {
 const CREDIT = `<div class="credit">연구정책국 연구정책과<span>Kyeong-seok Kwon</span></div>`;
 
 /* ── 농진청 소식: 오늘의 주요 소식(/api/rda) + 기사 검색(/api/search) ──
-   기사 수 그래프와 긍정·부정 분류는 네이버 뉴스 검색 API 정책 변경으로 닫음 (2026-12) */
+   기사 수 그래프는 네이버 뉴스 검색 API 정책 변경으로 닫음 (2026-12). 긍정·부정 분류는 기사별 딱지로만 남김 (api/_labels.js) */
 const RDA_KEY = "daily-briefing-rda";
 ["daily-briefing-stats-v2", "daily-briefing-rules"].forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} }); // 닫은 통계가 남긴 저장분 정리
 S.rda = null;
@@ -1262,13 +1262,15 @@ function rdaHTML(wide) {
   if (S.sq) return box(sqHTML());
   if (!S.rda) return box(rdaLoadingHTML());
   if (S.rda.error) return box(`<div class="st-warn">농진청 소식을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div>`);
-  const row = ([t, src, link, n, at, sum], i) => `<a class="st-rank" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><em>${i + 1}</em><span><strong>${esc(t)}</strong>${sum ? `<span class="rd-d">${esc(sum)}</span>` : ""}<span class="rd-m">${esc(src)} · ${ago(at)}</span></span>${n > 1 ? `<b>${n}개 매체</b>` : ""}</a>`;
-  const card = (h, sub, list, none) => `<section class="st-card"><h3>${h} <small>${sub}</small></h3>${list.length ? list.map(row).join("") : `<div class="none">${none}</div>`}</section>`;
+  const TAG = { neg: "부정", dmg: "현장피해", pos: "긍정", neu: "중립" };
+  const row = ([t, src, link, n, at, sum, c], i) => `<a class="st-rank" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><em>${i + 1}</em><span><strong>${tags && TAG[c] ? `<em class="cl-tag ${c}">${TAG[c]}</em>` : ""}${esc(t)}</strong>${sum ? `<span class="rd-d">${esc(sum)}</span>` : ""}<span class="rd-m">${esc(src)} · ${ago(at)}</span></span>${n > 1 ? `<b>${n}개 매체</b>` : ""}</a>`;
+  let tags = true;
+  const card = (h, sub, list, none, on = true) => (tags = on, `<section class="st-card"><h3>${h} <small>${sub}</small></h3>${list.length ? list.map(row).join("") : `<div class="none">${none}</div>`}</section>`);
   const { today = [], around = [], yesterday = [] } = S.rda;
   return box(`<div class="rd-cols">${card("오늘의 농진청 주요 소식", "많이 다룬 순", today, "오늘 나온 농진청 소식이 아직 없어요.")}
     ${yesterday.length || around.length ? `<div class="rd-side">${yesterday.length ? card("어제 주요 소식", md(addDays(TODAY, -1)), yesterday, "") : ""}
-    ${around.length ? card("농진청이 언급된 다른 소식", "오늘 여러 매체가 다룬 기사", around, "") : ""}</div>` : ""}</div>
-    <div class="st-note small">네이버 뉴스 검색에서 '농촌진흥청'·'농진청'이 나온 기사를 찾아 같은 소식끼리 묶었어요 · 30분마다 갱신</div>`);
+    ${around.length ? card("농진청이 언급된 다른 소식", "오늘 여러 매체가 다룬 기사", around, "", false) : ""}</div>` : ""}</div>
+    <div class="st-note small">네이버 뉴스 검색에서 '농촌진흥청'·'농진청'이 나온 기사를 찾아 같은 소식끼리 묶었어요 · 30분마다 갱신<br>딱지는 제목과 요약만 보고 자동으로 붙인 참고용이에요. 하루 두 번(10시·15시쯤) 다시 살펴 고쳐요. ‘부정’은 정부·농진청을 비판하거나 지적한 기사, ‘현장피해’는 재해·병해충 피해와 대응 기사예요.</div>`);
 }
 function bindRda(app, rerender) {
   app.addEventListener("input", (e) => { if (e.target.id === "sq-in") { S.sqText = e.target.value; S.sqAt = Date.now(); } });
@@ -1457,8 +1459,8 @@ function showNotice(app, onDone) {
   const el = document.createElement("div"); el.className = "tour notice";
   el.innerHTML = `<div class="tr-dim" data-ntok></div><section class="tr-card" role="dialog" aria-modal="true" aria-labelledby="nt-h">
     <div class="tr-top">${IMG.megaphone ? `<img src="${IMG.megaphone}" alt="">` : ""}<h2 id="nt-h">농진청 기사 통계 기능을 닫아요</h2></div>
-    <p>네이버 뉴스 검색 API 정책이 바뀌어 기사를 모두 모아 정확히 셀 수 없게 됐어요. 그래서 <b>기사 수 그래프</b>와 <b>긍정·부정 분류</b>를 닫습니다.</p>
-    <div class="nt-box"><b>계속 쓸 수 있어요</b><span>오늘의 농진청 주요 소식 · 농진청 기사 검색</span><span>분야별 뉴스 · 스크랩 · 도감</span></div>
+    <p>네이버 뉴스 검색 API 정책이 바뀌어 기사를 모두 모아 정확히 셀 수 없게 됐어요. 그래서 <b>기사 수 그래프</b>를 닫고, <b>긍정·부정 분류</b>는 농진청 소식의 <b>기사별 딱지</b>로 바꿔요.</p>
+    <div class="nt-box"><b>계속 쓸 수 있어요</b><span>오늘·어제 농진청 주요 소식 · 농진청 기사 검색</span><span>분야별 뉴스 · 스크랩 · 도감</span></div>
     <p>그동안 통계를 이용해 주셔서 고맙습니다.</p>
     <div class="tr-btns"><button type="button" class="tr-prev" data-ntnever>다시 보지 않기</button><button type="button" class="tr-next" data-ntok>확인</button></div></section>`;
   const close = () => { document.removeEventListener("keydown", key); el.remove(); if (onDone) onDone(); };

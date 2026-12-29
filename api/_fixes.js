@@ -1,0 +1,6 @@
+// 2차에서 고친 딱지: "원문 주소": "neg" | "dmg" | "pos" | "neu"  — 하루 두 번 예약 작업이 고쳐 씀. 1차와 같은 기사는 적지 않음
+// 화면에는 오늘·어제 기사만 나오므로 7일 지난 줄은 지움
+export const FIXES = {
+  // 2026-12-29
+  "http://www.amnews.co.kr/news/articleView.html?idxno=76422": "neu", // 배춧잎 검은 점 '깨씨무늬', 병해충 아냐 — 소비자 안내
+};

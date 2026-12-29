@@ -2,9 +2,10 @@
 // GET /api/rda  → { today: [[제목, 대표 매체, 링크, 매체 수, 시각, 요약], …], around: […], yesterday: […], at }
 // - today·yesterday: 농진청이 주인공인 소식 (제목에 이름이 있거나 '농촌진흥청은 …'으로 시작하는 기사가 묶음에 있음), 많이 다룬 순
 // - around: 이름만 언급된 다른 기관 소식 중 여러 매체가 다룬 것 (예: 공공앱 평가, 화훼 경매)
+// - 오늘은 최대 20건, 어제는 최대 10건 (그보다 적으면 있는 만큼). 제목이 달라도 요약까지 비슷하면 한 소식으로 묶음
 // - 기사 수는 세지 않음 (네이버 새 규격에서는 모든 기사를 받을 수 없어 통계는 2026년 12월에 닫음)
 // - 결과는 Vercel 캐시에 30분 보관. 새 규격에서 한 번에 최대 24회 부름 → 하루 종일 갱신해도 1,152회
-import { search, pages, gather, group, dayKey, newSpec, clean } from "./news.js";
+import { search, pages, gather, group, dayKey, newSpec, clean, press, tier } from "./news.js";
 
 const NAMES = ["농촌진흥청", "농진청"];
 const DAY = 86400000;
@@ -27,6 +28,37 @@ function byWords(opt, since, now) {
   return gather(qs.map((q) => pages(q, opt, 3, since)));
 }
 
+/* 제목이 서로 달라 group()이 못 묶은 같은 소식을 한 번 더 묶음 (예: 같은 수상 소식을 매체마다 다른 제목으로 쓴 기사)
+   제목+요약을 두 글자씩 잘라, 그날 기사에 드문 말이 많이 겹칠수록 비슷하다고 봄. 묶음끼리는 평균으로 견줘서 줄줄이 엮이지 않게 함
+   기준은 2026년 12월 기사로 시험해 정함: 낮추면 '토마토 바이러스'처럼 주제만 같은 다른 소식이나, 칭찬 기사 밑에 비판 기사가 섞여 숨음
+   한 쌍이라도 FAR보다 멀면 묶지 않음 */
+const SAME = 0.3, FAR = 0.12;
+export function mergeSame(groups) {
+  const grams = (text, w, m) => { for (const x of text.toLowerCase().replace(/농촌진흥청|농진청|이승돈|청장/g, " ").split(/[^\p{L}\p{N}]+/u)) for (let i = 0; i < x.length - 1; i++) { const k = x.slice(i, i + 2); m.set(k, (m.get(k) || 0) + w); } return m; };
+  const docs = groups.map((g) => grams(g.sum, 1, grams(g.title, 2, new Map()))), df = new Map();
+  docs.forEach((d) => d.forEach((_, k) => df.set(k, (df.get(k) || 0) + 1)));
+  const vec = docs.map((d) => { let n = 0; const v = new Map(); d.forEach((c, k) => { const x = (1 + Math.log(c)) * Math.log(1 + docs.length / df.get(k)); v.set(k, x); n += x * x; }); return { v, n: Math.sqrt(n) || 1 }; });
+  const cos = (a, b) => { let s = 0; a.v.forEach((x, k) => { const y = b.v.get(k); if (y) s += x * y; }); return s / a.n / b.n; };
+  const sim = vec.map((a, i) => vec.map((b, j) => (j < i ? cos(a, b) : 0))), S = (i, j) => (i > j ? sim[i][j] : sim[j][i]);
+  const sets = groups.map((_, i) => [i]);
+  for (;;) {
+    let best = SAME, at = null;
+    for (let a = 0; a < sets.length; a++) for (let b = a + 1; b < sets.length; b++) {
+      let s = 0, min = 1; for (const i of sets[a]) for (const j of sets[b]) { const x = S(i, j); s += x; if (x < min) min = x; }
+      if (min < FAR) continue;
+      s /= sets[a].length * sets[b].length; if (s >= best) { best = s; at = [a, b]; }
+    }
+    if (!at) break;
+    sets[at[0]].push(...sets[at[1]]); sets.splice(at[1], 1);
+  }
+  return sets.map((ix) => {
+    if (ix.length === 1) return groups[ix[0]];
+    // 대표 기사: 주요 언론사, 많이 다룬 묶음, 먼저 나온 기사 순
+    const gs = ix.map((i) => groups[i]).sort((a, b) => a.tier - b.tier || b.media - a.media || a.t - b.t), links = gs.flatMap((g) => g._links), n = new Set(links.map(press)).size;
+    return { ...gs[0], t: Math.max(...gs.map((g) => g.t)), media: n > 1 ? n : 0, _links: links };
+  });
+}
+
 export default async function handler(req, res) {
   const id = process.env.NAVER_CLIENT_ID, secret = process.env.NAVER_CLIENT_SECRET;
   if (!id || !secret) return res.status(500).json({ error: "not-configured" });
@@ -41,11 +73,11 @@ export default async function handler(req, res) {
       if (NAME.test(title) || SUBJ.test(desc)) own.add(it.originallink || it.link);
       return NAME.test(title + " " + desc);
     });
-    const of = (day) => group(named.filter((it) => dayKey(Date.parse(it.pubDate) || 0) === day), [], Infinity)
+    const of = (day) => mergeSame(group(named.filter((it) => dayKey(Date.parse(it.pubDate) || 0) === day), [], Infinity))
       .sort((a, b) => b.media - a.media || b.t - a.t).map((g) => ({ own: g._links.some((l) => own.has(l)), media: g.media, row: [g.title, g.src, g.link, g.media, g.t, g.sum] }));
     const T = of(today), Y = of(yday), rows = (list, n) => list.slice(0, n).map((g) => g.row);
     res.setHeader("Cache-Control", "s-maxage=1800, stale-while-revalidate=3600");
-    res.status(200).json({ day: today, today: rows(T.filter((g) => g.own), 10), around: rows(T.filter((g) => !g.own && g.media > 1), 5), yesterday: rows(Y.filter((g) => g.own), 5), at: now });
+    res.status(200).json({ day: today, today: rows(T.filter((g) => g.own), 20), around: rows(T.filter((g) => !g.own && g.media > 1), 5), yesterday: rows(Y.filter((g) => g.own), 10), at: now });
   } catch (e) {
     console.error("rda", e);
     res.setHeader("Cache-Control", "no-store");

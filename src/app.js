@@ -1259,20 +1259,27 @@ function sqHTML() {
 }
 /* 오늘·어제 소식은 7건만 먼저 보이고, 더보기를 누르면 나머지를 모두 이어서 보여 줌 */
 const RD_FIRST = 7;
-S.rdOpen = {};
+S.rdOpen = {}; S.rdTag = "";
+const RD_TAG = { neg: "부정", dmg: "현장피해", pos: "긍정", neu: "중립" };
+/* 딱지로 걸러 보기: 하나만 고르고, 다시 누르거나 '전체'를 누르면 풀림 */
+function rdFilterHTML() {
+  const all = [...(S.rda.today || []), ...(S.rda.yesterday || [])], n = (k) => all.filter((r) => r[6] === k).length;
+  const b = (k, name, c) => `<button type="button" class="${k || "all"}" data-rdtag="${k}" aria-pressed="${S.rdTag === k}">${name} <small>${c}</small></button>`;
+  return `<div class="rd-filter" role="group" aria-label="딱지로 걸러 보기">${b("", "전체", all.length)}${["pos", "neg", "dmg", "neu"].map((k) => b(k, RD_TAG[k], n(k))).join("")}</div>`;
+}
 function rdaHTML(wide) {
   const box = (inner) => `<div class="st${wide ? " st-wide" : ""}">${sqBarHTML()}${inner}</div>`;
   if (S.sq) return box(sqHTML());
   if (!S.rda) return box(rdaLoadingHTML());
   if (S.rda.error) return box(`<div class="st-warn">농진청 소식을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div>`);
-  const TAG = { neg: "부정", dmg: "현장피해", pos: "긍정", neu: "중립" };
-  const row = ([t, src, link, n, at, sum, c], i) => `<a class="st-rank" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><em>${i + 1}</em><span><strong>${tags && TAG[c] ? `<em class="cl-tag ${c}">${TAG[c]}</em>` : ""}${esc(t)}</strong>${sum ? `<span class="rd-d">${esc(sum)}</span>` : ""}<span class="rd-m">${esc(src)} · ${ago(at)}</span></span>${n > 1 ? `<b>${n}개 매체</b>` : ""}</a>`;
+  const row = ([t, src, link, n, at, sum, c], i) => `<a class="st-rank" data-rd="${esc(rdId(link))}" href="${esc(safeUrl(link))}" target="_blank" rel="noopener"><em>${i + 1}</em><span><strong>${tags && RD_TAG[c] ? `<em class="cl-tag ${c}">${RD_TAG[c]}</em>` : ""}${esc(t)}</strong>${sum ? `<span class="rd-d">${esc(sum)}</span>` : ""}<span class="rd-m">${esc(src)} · ${ago(at)}</span></span>${n > 1 ? `<b>${n}개 매체</b>` : ""}</a>`;
   let tags = true;
   /* key가 있으면(오늘·어제) 딱지와 더보기를 붙임 */
   const card = (h, sub, list, none, key) => (tags = !!key, `<section class="st-card"${key ? ` id="rd-${key}"` : ""}><h3>${h} <small>${sub}</small></h3>${list.length ? (key && !S.rdOpen[key] ? list.slice(0, RD_FIRST) : list).map(row).join("") : `<div class="none">${none}</div>`}${key && list.length > RD_FIRST ? `<button type="button" class="rd-more" data-rdmore="${key}" aria-expanded="${!!S.rdOpen[key]}">${S.rdOpen[key] ? "접기" : `더보기 <small>${list.length - RD_FIRST}건</small>`}</button>` : ""}</section>`);
-  const { today = [], around = [], yesterday = [] } = S.rda;
-  return box(`<div class="rd-cols">${card("오늘의 농진청 주요 소식", "많이 다룬 순", today, "오늘 나온 농진청 소식이 아직 없어요.", "today")}
-    ${yesterday.length || around.length ? `<div class="rd-side">${yesterday.length ? card("어제 주요 소식", md(addDays(TODAY, -1)), yesterday, "", "yday") : ""}
+  const F = S.rdTag, pick = (l = []) => (F ? l.filter((r) => r[6] === F) : l), none = (d) => `${d} ‘${RD_TAG[F]}’ 기사가 없어요.`;
+  const today = pick(S.rda.today), yesterday = pick(S.rda.yesterday), around = F ? [] : S.rda.around || []; // 다른 기관 소식에는 딱지가 없어서 거를 때는 감춤
+  return box(`${rdFilterHTML()}<div class="rd-cols">${card("오늘의 농진청 주요 소식", "많이 다룬 순", today, F ? none("오늘은") : "오늘 나온 농진청 소식이 아직 없어요.", "today")}
+    ${yesterday.length || around.length || F ? `<div class="rd-side">${yesterday.length || F ? card("어제 주요 소식", md(addDays(TODAY, -1)), yesterday, F ? none("어제는") : "", "yday") : ""}
     ${around.length ? card("농진청이 언급된 다른 소식", "오늘 여러 매체가 다룬 기사", around, "") : ""}</div>` : ""}</div>
     <div class="st-note small">네이버 뉴스 검색에서 '농촌진흥청'·'농진청'이 나온 기사를 찾아 같은 소식끼리 묶었어요 · 30분마다 갱신<br>딱지는 제목과 요약만 보고 자동으로 붙인 참고용이에요. 하루 두 번(10시·15시쯤) 다시 살펴 고쳐요. ‘부정’은 정부·농진청을 비판하거나 지적한 기사, ‘현장피해’는 재해·병해충 피해와 대응 기사예요.</div>`);
 }
@@ -1282,6 +1289,11 @@ function bindRda(app, rerender) {
   app.addEventListener("click", (e) => {
     const t = e.target.closest("button"); if (!t || !app.contains(t)) return;
     if (t.dataset.sqper && S.sq) { S.sq.per = +t.dataset.sqper; rerender(); return; }
+    if (t.dataset.rdtag !== undefined) {
+      const k = t.dataset.rdtag; S.rdTag = S.rdTag === k ? "" : k; S.rdOpen = {}; rerender();
+      const b = app.querySelector(`[data-rdtag="${S.rdTag}"]`); if (b) b.focus({ preventScroll: true });
+      return;
+    }
     if (t.dataset.rdmore) {
       const k = t.dataset.rdmore, open = S.rdOpen[k] = !S.rdOpen[k]; rerender();
       const c = $("#rd-" + k, app); if (!c) return;

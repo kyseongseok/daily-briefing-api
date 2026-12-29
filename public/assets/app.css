@@ -623,6 +623,14 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .st-rank strong { font-size: calc(15px * var(--s)); font-weight: 700; line-height: 1.45; letter-spacing: -0.01em; word-break: keep-all; overflow-wrap: anywhere; }
 .cl-tag { display: inline-block; font-style: normal; font-size: calc(11px * var(--s)); font-weight: 800; line-height: 1.5; padding: 0 6px; border-radius: 5px; margin-right: 6px; vertical-align: 1.5px; white-space: nowrap; }
 .st-rank .cl-tag.neg { color: #B8332A; background: #FDECEA; } .st-rank .cl-tag.dmg { color: #9A5208; background: #FDF1E2; } .st-rank .cl-tag.pos { color: #1A6E5E; background: #E3F5F0; } .st-rank .cl-tag.neu { color: #5B6577; background: #EEF1F5; }
+.rd-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.rd-filter button { height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: calc(13px * var(--s)); font-weight: 700; color: var(--sub); cursor: pointer; white-space: nowrap; }
+.rd-filter small { font-size: inherit; font-weight: 600; }
+.rd-filter .neg { color: #B8332A; } .rd-filter .dmg { color: #9A5208; } .rd-filter .pos { color: #1A6E5E; } .rd-filter .neu { color: #5B6577; }
+.rd-filter button[aria-pressed="true"] { color: #fff; border-color: transparent; background: #12203A; }
+.rd-filter .neg[aria-pressed="true"] { background: #B8332A; } .rd-filter .dmg[aria-pressed="true"] { background: #9A5208; } .rd-filter .pos[aria-pressed="true"] { background: #1A6E5E; } .rd-filter .neu[aria-pressed="true"] { background: #5B6577; }
+.rd-filter button:focus-visible { outline: 3px solid #9DB9F8; outline-offset: 2px; }
+@media (max-width: 420px) { .rd-filter { gap: 5px; } .rd-filter button { padding: 0 8px; font-size: calc(12.5px * var(--s)); } }
 .rd-more { display: block; width: 100%; min-height: 44px; margin-top: 4px; border: none; border-top: 1px solid var(--line2); background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--s)); font-weight: 700; cursor: pointer; }
 .rd-more small { font-size: calc(12.5px * var(--s)); font-weight: 600; color: var(--sub); }
 .rd-more:focus-visible { outline: 3px solid #9DB9F8; outline-offset: 2px; }

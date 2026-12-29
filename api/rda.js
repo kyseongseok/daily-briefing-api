@@ -2,7 +2,7 @@
 // GET /api/rda  → { today: [[제목, 대표 매체, 링크, 매체 수, 시각, 요약, 딱지, 원문 주소], …], around: […], yesterday: […], at }
 // - today·yesterday: 농진청이 주인공인 소식 (제목에 이름이 있거나 '농촌진흥청은 …'으로 시작하는 기사가 묶음에 있음), 많이 다룬 순
 // - around: 이름만 언급된 다른 기관 소식 중 여러 매체가 다룬 것 (예: 공공앱 평가, 화훼 경매)
-// - 오늘은 최대 20건, 어제는 최대 10건 (그보다 적으면 있는 만큼). 제목이 달라도 요약까지 비슷하면 한 소식으로 묶음
+// - 오늘·어제 소식은 개수 제한 없이 모두 보냄 (화면이 7건만 먼저 보이고 더보기로 펼침. 100은 안전장치). 제목이 달라도 요약까지 비슷하면 한 소식으로 묶음
 // - 딱지(neg·dmg·pos·neu)는 _labels.js. 원문 주소는 2차에서 고칠 때 _fixes.js 에 적는 열쇠
 // - 기사 수는 세지 않음 (네이버 새 규격에서는 모든 기사를 받을 수 없어 통계는 2026년 12월에 닫음)
 // - 결과는 Vercel 캐시에 30분 보관. 새 규격에서 한 번에 최대 24회 부름 → 하루 종일 갱신해도 1,152회
@@ -79,7 +79,7 @@ export default async function handler(req, res) {
       .sort((a, b) => b.media - a.media || b.t - a.t).map((g) => ({ own: g._links.some((l) => own.has(l)), media: g.media, row: [g.title, g.src, g.link, g.media, g.t, g.sum, labelOf(g.title, [...g._links, g.link]), g._links[0]] }));
     const T = of(today), Y = of(yday), rows = (list, n) => list.slice(0, n).map((g) => g.row);
     res.setHeader("Cache-Control", "s-maxage=1800, stale-while-revalidate=3600");
-    res.status(200).json({ day: today, today: rows(T.filter((g) => g.own), 20), around: rows(T.filter((g) => !g.own && g.media > 1), 5), yesterday: rows(Y.filter((g) => g.own), 10), at: now });
+    res.status(200).json({ day: today, today: rows(T.filter((g) => g.own), 100), around: rows(T.filter((g) => !g.own && g.media > 1), 5), yesterday: rows(Y.filter((g) => g.own), 100), at: now });
   } catch (e) {
     console.error("rda", e);
     res.setHeader("Cache-Control", "no-store");

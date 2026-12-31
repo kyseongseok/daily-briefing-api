@@ -1,6 +1,9 @@
 // 2차에서 고친 딱지: "원문 주소": "neg" | "dmg" | "pos" | "neu"  — 하루 두 번 예약 작업이 고쳐 씀. 1차와 같은 기사는 적지 않음
 // 화면에는 오늘·어제 기사만 나오므로 7일 지난 줄은 지움
 export const FIXES = {
+  // 2026-12-31
+  "https://www.newsam.co.kr/news/article.html?no=44809": "neu", // 돼지 체외 수정란 임신율 높인 기술 — 연구 결과 발표
+  "https://www.ytn.co.kr/_ln/0115_202612310926137370": "neu", // 온실 틈새 막아 난방비 절감 — 관리 요령 안내
   // 2026-12-30
   "http://www.amnews.co.kr/news/articleView.html?idxno=76434": "neu", // 겨울철 폭설에 한파 예고…축사 붕괴·정전·질병 비상 — 축산농가 관리 당부
   // 2026-12-29
